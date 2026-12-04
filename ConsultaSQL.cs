@@ -14,9 +14,9 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Consulta SQL Firebird")]
 [assembly: System.Reflection.AssemblyProduct("Consulta SQL Firebird")]
-[assembly: System.Reflection.AssemblyVersion("0.2.49.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.49.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.49")]
+[assembly: System.Reflection.AssemblyVersion("0.2.50.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.50.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.50")]
 
 internal static class GeneratedFileUX {
     public static void AskOpenFolder(IWin32Window owner,string filePath,string title) {
@@ -883,7 +883,7 @@ internal sealed class SavedSqlEntry {
         QueryResultState state=g==null?null:g.Tag as QueryResultState;if(state==null||String.IsNullOrWhiteSpace(state.TableName)){MessageBox.Show(this,"Não foi possível identificar a tabela deste resultado.","Gerar script",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
         if(inlineCellEditor!=null&&Object.ReferenceEquals(inlineCellEditorGrid,g))CloseInlineCellEditor(true);
         var chosenRows=selectedOnly?GetMarkedRows(g):GetAllResultRows(g);if(selectedOnly&&chosenRows.Count==0){MessageBox.Show(this,"Marque ao menos uma linha na coluna Selecionar antes de gerar o script.","Nenhuma linha marcada",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}if(chosenRows.Count==0){MessageBox.Show(this,"O resultado está vazio. Execute uma consulta que retorne registros antes de gerar o script.","Nenhum registro no resultado",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
-        var keyIndexes=new List<int>();if(!insert){if(!state.MetadataLoaded)LoadEditMetadata(state);if(state.PrimaryKey.Count==0){MessageBox.Show(this,"Não foi possível gerar UPDATE em lote: a tabela precisa ter uma chave primária ou índice único detectável.","UPDATE indisponível",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}foreach(string key in state.PrimaryKey){int idx=-1;for(int i=0;i<g.Columns.Count;i++)if(String.Equals(g.Columns[i].Name,key,StringComparison.OrdinalIgnoreCase)){idx=i;break;}if(idx<0){MessageBox.Show(this,"A coluna da chave primária '"+key+"' não está no resultado. Use SELECT * FROM "+state.TableName+" para gerar os UPDATEs.","UPDATE indisponível",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}keyIndexes.Add(idx);}}
+        var keyIndexes=new List<int>();if(!insert){if(!state.MetadataLoaded)LoadEditMetadata(state);if(state.PrimaryKey.Count==0){MessageBox.Show(this,"Não consegui localizar a chave primária nos metadados da tabela '"+state.TableName+"'. No seu caso, confirme que o banco conectado tem a chave AUTO_ definida como PRIMARY KEY e tente gerar novamente.","UPDATE indisponível",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}foreach(string key in state.PrimaryKey){int idx=-1;for(int i=0;i<g.Columns.Count;i++)if(String.Equals(g.Columns[i].Name,key,StringComparison.OrdinalIgnoreCase)){idx=i;break;}if(idx<0){MessageBox.Show(this,"A coluna da chave primária '"+key+"' não está no resultado. Use SELECT * FROM "+state.TableName+" para gerar os UPDATEs.","UPDATE indisponível",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}keyIndexes.Add(idx);}}
         if(!state.MetadataLoaded)LoadEditMetadata(state);string action=insert?"INSERT":"UPDATE";string safeName=Regex.Replace(state.TableName,@"[^A-Za-z0-9_-]","_");
         string exportTimestamp=DateTime.Now.ToString("yyyyMMdd_HHmmss",System.Globalization.CultureInfo.InvariantCulture);using(var dialog=new SaveFileDialog{Title="Salvar script "+action+" em lote",Filter="Script SQL (*.sql)|*.sql|Texto (*.txt)|*.txt",DefaultExt="sql",AddExtension=true,FileName=safeName+"_"+action.ToLowerInvariant()+(selectedOnly?"_selecionados_":"_todos_")+exportTimestamp+".sql"}){
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;int generated=0;status.Text="Gerando script "+action+" para " + chosenRows.Count.ToString("N0")+" registros...";status.ForeColor=Color.DarkOrange;status.Refresh();
@@ -1534,24 +1534,32 @@ internal sealed class SavedSqlEntry {
     void LoadEditMetadata(QueryResultState state) {
         state.MetadataLoaded=true;state.PrimaryKey.Clear();state.ReadOnlyColumns.Clear();state.CanEdit=false;state.UseOriginalValuesAsIdentity=false;state.UseDbKeyIdentity=false;state.DbKeyColumn="";if(state.Table.Columns.Contains(DbKeyLocatorColumn)){state.DbKeyColumn=DbKeyLocatorColumn;state.UseDbKeyIdentity=true;state.ReadOnlyColumns.Add(DbKeyLocatorColumn);}state.TableName=GetSimpleTableName(state.Sql);if(state.TableName.Length==0||state.Table.Columns.Count==0)return;
         string relation=state.TableName.Replace("'","''");
-        string fieldsSql="SELECT TRIM(RF.RDB$FIELD_NAME) AS FIELD_NAME, F.RDB$FIELD_TYPE AS FIELD_TYPE, F.RDB$FIELD_SUB_TYPE AS FIELD_SUB_TYPE, TRIM(CS.RDB$CHARACTER_SET_NAME) AS CHARSET_NAME, RF.RDB$UPDATE_FLAG AS UPDATE_FLAG FROM RDB$RELATION_FIELDS RF JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME = RF.RDB$FIELD_SOURCE LEFT JOIN RDB$CHARACTER_SETS CS ON CS.RDB$CHARACTER_SET_ID=F.RDB$CHARACTER_SET_ID WHERE RF.RDB$RELATION_NAME = '"+relation+"' ORDER BY RF.RDB$FIELD_POSITION;";
-        string fieldOutput=RunIsql(fieldsSql);if(HasSqlError(fieldOutput))return;
-        foreach(var row in ParseListRows(fieldOutput)){if(!row.ContainsKey("FIELD_NAME"))continue;string name=row["FIELD_NAME"].Trim();int type=0,subType=0;int.TryParse(row.ContainsKey("FIELD_TYPE")?row["FIELD_TYPE"]:"0",out type);int.TryParse(row.ContainsKey("FIELD_SUB_TYPE")?row["FIELD_SUB_TYPE"]:"0",out subType);state.FieldTypes[name]=type;state.FieldSubTypes[name]=subType;state.FieldCharacterSets[name]=row.ContainsKey("CHARSET_NAME")?row["CHARSET_NAME"].Trim():"";string flag=row.ContainsKey("UPDATE_FLAG")?row["UPDATE_FLAG"].Trim():"1";if(type==261)state.ReadOnlyColumns.Add(name);}
+        string fieldsSql="SELECT TRIM(RF.RDB$FIELD_NAME) AS FIELD_NAME, F.RDB$FIELD_TYPE AS FIELD_TYPE, F.RDB$FIELD_SUB_TYPE AS FIELD_SUB_TYPE, TRIM(CS.RDB$CHARACTER_SET_NAME) AS CHARSET_NAME FROM RDB$RELATION_FIELDS RF JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME = RF.RDB$FIELD_SOURCE LEFT JOIN RDB$CHARACTER_SETS CS ON CS.RDB$CHARACTER_SET_ID=F.RDB$CHARACTER_SET_ID WHERE RF.RDB$RELATION_NAME = '"+relation+"' ORDER BY RF.RDB$FIELD_POSITION;";
+        string fieldOutput=RunIsql(fieldsSql);
+        if(!HasSqlError(fieldOutput))foreach(var row in ParseListRows(fieldOutput)){if(!row.ContainsKey("FIELD_NAME"))continue;string name=row["FIELD_NAME"].Trim();int type=0,subType=0;int.TryParse(row.ContainsKey("FIELD_TYPE")?row["FIELD_TYPE"]:"0",out type);int.TryParse(row.ContainsKey("FIELD_SUB_TYPE")?row["FIELD_SUB_TYPE"]:"0",out subType);state.FieldTypes[name]=type;state.FieldSubTypes[name]=subType;state.FieldCharacterSets[name]=row.ContainsKey("CHARSET_NAME")?row["CHARSET_NAME"].Trim():"";if(type==261)state.ReadOnlyColumns.Add(name);}
         string keySql="SELECT TRIM(S.RDB$FIELD_NAME) AS FIELD_NAME FROM RDB$RELATION_CONSTRAINTS C JOIN RDB$INDEX_SEGMENTS S ON S.RDB$INDEX_NAME = C.RDB$INDEX_NAME WHERE C.RDB$RELATION_NAME = '"+relation+"' AND C.RDB$CONSTRAINT_TYPE = 'PRIMARY KEY' ORDER BY S.RDB$FIELD_POSITION;";
-        string keyOutput=RunIsql(keySql);if(HasSqlError(keyOutput))return;var primary=new List<string>();foreach(var row in ParseListRows(keyOutput))if(row.ContainsKey("FIELD_NAME"))primary.Add(row["FIELD_NAME"].Trim());
+        string keyOutput=RunIsql(keySql);var primary=new List<string>();if(!HasSqlError(keyOutput))foreach(var row in ParseListRows(keyOutput))if(row.ContainsKey("FIELD_NAME"))primary.Add(row["FIELD_NAME"].Trim());
         bool primaryAvailable=primary.Count>0;foreach(string key in primary)if(!state.Table.Columns.Contains(key)){primaryAvailable=false;break;}if(primaryAvailable)state.PrimaryKey.AddRange(primary);
         if(state.PrimaryKey.Count==0){
             string uniqueSql="SELECT TRIM(I.RDB$INDEX_NAME) AS INDEX_NAME, TRIM(S.RDB$FIELD_NAME) AS FIELD_NAME FROM RDB$INDICES I JOIN RDB$INDEX_SEGMENTS S ON S.RDB$INDEX_NAME=I.RDB$INDEX_NAME WHERE I.RDB$RELATION_NAME='"+relation+"' AND I.RDB$UNIQUE_FLAG=1 ORDER BY I.RDB$INDEX_NAME,S.RDB$FIELD_POSITION;";
-            string uniqueOutput=RunIsql(uniqueSql);if(HasSqlError(uniqueOutput))return;var keysByIndex=new Dictionary<string,List<string>>(StringComparer.OrdinalIgnoreCase);var indexOrder=new List<string>();
-            foreach(var row in ParseListRows(uniqueOutput)){if(!row.ContainsKey("INDEX_NAME")||!row.ContainsKey("FIELD_NAME"))continue;string indexName=row["INDEX_NAME"].Trim(),fieldName=row["FIELD_NAME"].Trim();if(indexName.Length==0||fieldName.Length==0)continue;if(!keysByIndex.ContainsKey(indexName)){keysByIndex[indexName]=new List<string>();indexOrder.Add(indexName);}keysByIndex[indexName].Add(fieldName);}
+            string uniqueOutput=RunIsql(uniqueSql);var keysByIndex=new Dictionary<string,List<string>>(StringComparer.OrdinalIgnoreCase);var indexOrder=new List<string>();
+            if(!HasSqlError(uniqueOutput))foreach(var row in ParseListRows(uniqueOutput)){if(!row.ContainsKey("INDEX_NAME")||!row.ContainsKey("FIELD_NAME"))continue;string indexName=row["INDEX_NAME"].Trim(),fieldName=row["FIELD_NAME"].Trim();if(indexName.Length==0||fieldName.Length==0)continue;if(!keysByIndex.ContainsKey(indexName)){keysByIndex[indexName]=new List<string>();indexOrder.Add(indexName);}keysByIndex[indexName].Add(fieldName);}
             foreach(string indexName in indexOrder){List<string> candidate=keysByIndex[indexName];bool available=candidate.Count>0;foreach(string key in candidate)if(!state.Table.Columns.Contains(key)){available=false;break;}if(available){state.PrimaryKey.AddRange(candidate);break;}}
         }
+        if(state.PrimaryKey.Count==0)TryLoadPrimaryKeyFromTableDefinition(state);
         // Prefer the Firebird row locator for direct table results. It avoids
         // comparing values formatted by isql and prevents a stale/rounded key
         // value from making an otherwise valid UPDATE affect zero rows.
         if(AttachDbKeyColumn(state)){state.CanEdit=true;return;}
         state.UseDbKeyIdentity=false;state.DbKeyColumn="";
         if(state.PrimaryKey.Count==0){state.UseOriginalValuesAsIdentity=true;state.CanEdit=true;return;}state.CanEdit=true;
+    }
+    bool TryLoadPrimaryKeyFromTableDefinition(QueryResultState state) {
+        if(state==null||String.IsNullOrWhiteSpace(state.TableName)||state.Table==null)return false;
+        string definition=RunIsql("SHOW TABLE "+SqlIdentifier(state.TableName)+";");if(HasSqlError(definition))return false;
+        Match match=Regex.Match(definition,@"\bPRIMARY\s+KEY\s*\((?<fields>[^)]*)\)",RegexOptions.IgnoreCase);if(!match.Success)return false;
+        var fields=new List<string>();foreach(string item in match.Groups["fields"].Value.Split(',')){string field=item.Trim();if(field.Length>=2&&field[0]=='"'&&field[field.Length-1]=='"')field=field.Substring(1,field.Length-2).Replace("\"\"","\"");if(field.Length==0||!state.Table.Columns.Contains(field))return false;fields.Add(field);}
+        if(fields.Count==0)return false;state.PrimaryKey.AddRange(fields);return true;
     }
     bool AttachDbKeyColumn(QueryResultState state) {
         if(state==null||String.IsNullOrWhiteSpace(state.TableName)||state.Table.Rows.Count==0)return false;
