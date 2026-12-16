@@ -18,6 +18,13 @@ class IsqlResultReaderTests {
   MethodInfo format=typeof(MainForm).GetMethod("TryFormatAggregateDecimal",BindingFlags.Static|BindingFlags.NonPublic);
   object[] formatArgs=new object[]{"1.2500000000000000",state,null};
   Check((bool)format.Invoke(null,formatArgs)&&(string)formatArgs[2]==1.25m.ToString("N2",System.Globalization.CultureInfo.CurrentCulture),"Soma exibida com duas casas");
+  System.Threading.Thread.CurrentThread.CurrentCulture=new System.Globalization.CultureInfo("pt-BR");
+  Check(NumericDisplay.Format(45.00m)=="45"&&NumericDisplay.Format(0.00m)=="0","Inteiros sem casas decimais");
+  Check(NumericDisplay.Format(45.10m)=="45,10"&&NumericDisplay.Format(6.38m)=="6,38","Centavos preservados");
+  string whole;
+  Check(NumericDisplay.TryFormatWholeDecimal("0.00",out whole)&&whole=="0","Zero recebido do isql");
+  Check(NumericDisplay.TryFormatWholeDecimal("45.00",out whole)&&whole=="45","Inteiro recebido do isql");
+  Check(!NumericDisplay.TryFormatWholeDecimal("6.38",out whole)&&!NumericDisplay.TryFormatWholeDecimal("08.10.2026",out whole),"Centavos e datas preservados");
   return 0;
  }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}}
 }
