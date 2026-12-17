@@ -14,9 +14,9 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Consulta SQL Firebird")]
 [assembly: System.Reflection.AssemblyProduct("Consulta SQL Firebird")]
-[assembly: System.Reflection.AssemblyVersion("0.2.60.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.60.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.60")]
+[assembly: System.Reflection.AssemblyVersion("0.2.61.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.61.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.61")]
 
 internal static class GeneratedFileUX {
     public static void AskOpenFolder(IWin32Window owner,string filePath,string title) {
@@ -64,6 +64,15 @@ internal sealed class Windows1252DecoderFallbackBuffer : DecoderFallbackBuffer {
     public override bool MovePrevious() { if (position <= 0) return false; position--; return true; }
     public override int Remaining { get { return pending.Length - position; } }
     public override void Reset() { pending = ""; position = 0; base.Reset(); }
+}
+
+// Whole-document assignments reset RichTextBox formatting.
+internal sealed class SqlEditorBox : RichTextBox {
+    public Action BeforeTextSet;
+    public override string Text {
+        get { return base.Text; }
+        set { if(BeforeTextSet!=null)BeforeTextSet(); base.Text=value; }
+    }
 }
 
 internal sealed class SqlCompletionSuggestion {
@@ -408,7 +417,8 @@ internal sealed class SavedSqlEntry {
         var work=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Padding=new Padding(4),BackColor=Color.FromArgb(226,229,232)};work.RowStyles.Add(new RowStyle(SizeType.AutoSize));work.RowStyles.Add(new RowStyle(SizeType.Percent,100));outer.Controls.Add(work,0,1);
         var signature=new Label{Text="by Thiago Endrigo",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleRight,ForeColor=Color.FromArgb(135,142,149),Font=new Font("Segoe UI",8),Padding=new Padding(0,0,8,1),Margin=Padding.Empty};outer.Controls.Add(signature,0,2);
         var conn=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true,AutoScroll=false,Padding=new Padding(4,4,4,7),BackColor=Color.FromArgb(226,229,232)};conn.Controls.Add(new Label{Text="Banco",AutoSize=true,Margin=new Padding(3,8,4,3)});dbBox=new TextBox{Width=430,Margin=new Padding(0,3,3,3),BackColor=Color.FromArgb(239,241,243),ForeColor=Color.FromArgb(35,41,48)};conn.Controls.Add(dbBox);AttachDatabaseHistory();var browse=new Button{Text="…",Width=32,Height=24,Margin=new Padding(0,3,10,3)};browse.Click+=(s,e)=>ChooseDatabase();conn.Controls.Add(browse);conn.Controls.Add(new Label{Text="Usuário",AutoSize=true,Margin=new Padding(3,8,3,3)});var userBox=new TextBox{Text="SYSDBA",ReadOnly=true,Width=78,Margin=new Padding(0,3,8,3),BackColor=Color.FromArgb(239,241,243),ForeColor=Color.FromArgb(35,41,48)};conn.Controls.Add(userBox);conn.Controls.Add(new Label{Text="Senha",AutoSize=true,Margin=new Padding(3,8,3,3)});passBox=new TextBox{UseSystemPasswordChar=true,Width=115,Margin=new Padding(0,3,8,3),BackColor=Color.FromArgb(239,241,243),ForeColor=Color.FromArgb(35,41,48)};conn.Controls.Add(passBox);connectionIndicator=new Label{Text="●",AutoSize=true,TextAlign=ContentAlignment.MiddleCenter,Padding=new Padding(6,3,6,3),Margin=new Padding(2,3,4,3),BorderStyle=BorderStyle.FixedSingle,ForeColor=Color.DarkRed,BackColor=Color.MistyRose};conn.Controls.Add(connectionIndicator);connectButton=new Button{Text="Conectar",AutoSize=true,Height=26,Margin=new Padding(2,2,6,2)};connectButton.Click+=(s,e)=>ToggleConnection();conn.Controls.Add(connectButton);var run=new Button{Text="Executar (F9)",AutoSize=true,Height=26,Margin=new Padding(2)};run.Click+=(s,e)=>RunSql();conn.Controls.Add(run);cancelExecutionButton=new Button{Text="Interromper",AutoSize=true,Height=26,Enabled=false,Margin=new Padding(2)};cancelExecutionButton.Click+=(s,e)=>CancelRunningQuery();conn.Controls.Add(cancelExecutionButton);var help=new Button{Text="Ajuda",Width=48,Height=26,Margin=new Padding(3,2,2,2)};help.Click+=(s,e)=>ShowShortcuts();conn.Controls.Add(help);work.Controls.Add(conn,0,0);mainSqlSplit=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Horizontal,BackColor=Color.FromArgb(170,178,187),Panel1MinSize=0,Panel2MinSize=0,SplitterWidth=6,SplitterIncrement=1,BorderStyle=BorderStyle.FixedSingle,Cursor=Cursors.HSplit};work.Controls.Add(mainSqlSplit,0,1);Shown+=(s,e)=>{int available=Math.Max(1,mainSqlSplit.Height-mainSqlSplit.SplitterWidth);int editorMinimum=Math.Min(140,available/3);int resultsMinimum=Math.Min(120,Math.Max(1,available-editorMinimum));mainSqlSplit.Panel1MinSize=editorMinimum;mainSqlSplit.Panel2MinSize=resultsMinimum;mainSqlSplit.SplitterDistance=Math.Max(editorMinimum,Math.Min((int)(available*0.42),available-resultsMinimum));};tips.SetToolTip(mainSqlSplit,"Arraste a barra cinza para aumentar ou diminuir o editor SQL.");var editorPane=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,BackColor=Color.FromArgb(226,229,232)};editorPane.RowStyles.Add(new RowStyle(SizeType.Percent,100));editorPane.RowStyles.Add(new RowStyle(SizeType.AutoSize));editorPane.RowStyles.Add(new RowStyle(SizeType.AutoSize));mainSqlSplit.Panel1.Controls.Add(editorPane);var resultPane=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,BackColor=Color.FromArgb(226,229,232)};resultPane.RowStyles.Add(new RowStyle(SizeType.AutoSize));resultPane.RowStyles.Add(new RowStyle(SizeType.Percent,100));resultPane.RowStyles.Add(new RowStyle(SizeType.AutoSize));mainSqlSplit.Panel2.Controls.Add(resultPane);
-        sqlBox=new RichTextBox{Multiline=true,AcceptsTab=true,WordWrap=false,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Both,BorderStyle=BorderStyle.FixedSingle,Font=new Font("Consolas",11),Dock=DockStyle.Fill,Text="SELECT * FROM RDB$DATABASE;",BackColor=Color.FromArgb(45,45,45),ForeColor=Color.White};editorPane.Controls.Add(sqlBox,0,0);sqlVariableStatus=new Label{Text="",Visible=false,AutoSize=true,MaximumSize=new Size(1100,0),AutoEllipsis=true,ForeColor=Color.DarkGreen,BackColor=Color.FromArgb(226,229,232),Margin=new Padding(5,2,3,4)};editorPane.Controls.Add(sqlVariableStatus,0,1);var editorResizeHint=new Label{Text="Arraste o divisor horizontal ou use Ctrl+Alt+Seta para cima/baixo para ajustar o editor.",AutoSize=true,ForeColor=Color.FromArgb(90,98,106),Font=new Font("Segoe UI",8),Padding=new Padding(6,2,3,4)};editorPane.Controls.Add(editorResizeHint,0,2);tableSuggestionList=new ListBox{IntegralHeight=true,Font=sqlBox.Font,TabStop=false,DisplayMember="DisplayText"};tableSuggestionList.Click+=(s,e)=>ApplySelectedTableSuggestion();tableSuggestionPopup=new Panel{Size=new Size(260,140),BorderStyle=BorderStyle.FixedSingle,BackColor=Color.FromArgb(236,238,240),Visible=false};tableSuggestionPopup.Controls.Add(tableSuggestionList);tableSuggestionList.Dock=DockStyle.Fill;Controls.Add(tableSuggestionPopup);sqlAssistTimer=new System.Windows.Forms.Timer{Interval=250};sqlAssistTimer.Tick+=(s,e)=>{sqlAssistTimer.Stop();RefreshSqlEditorAssist();};sqlSyntaxTimer=new System.Windows.Forms.Timer{Interval=350};sqlSyntaxTimer.Tick+=(s,e)=>{sqlSyntaxTimer.Stop();HighlightSqlSyntax();};sqlBox.TextChanged+=(s,e)=>{QueueSqlEditorAssist();QueueSqlSyntaxHighlight();};UpdateVariableDiagnostics();QueueSqlSyntaxHighlight();sqlBox.KeyDown+=SqlBoxSuggestionKeyDown;sqlBox.KeyDown+=EditorKeyDown;AttachSqlEditorContextMenu();
+        sqlBox=new SqlEditorBox{Multiline=true,AcceptsTab=true,WordWrap=false,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Both,BorderStyle=BorderStyle.FixedSingle,Font=new Font("Consolas",11),Dock=DockStyle.Fill,Text="SELECT * FROM RDB$DATABASE;",BackColor=Color.FromArgb(45,45,45),ForeColor=Color.White};editorPane.Controls.Add(sqlBox,0,0);sqlVariableStatus=new Label{Text="",Visible=false,AutoSize=true,MaximumSize=new Size(1100,0),AutoEllipsis=true,ForeColor=Color.DarkGreen,BackColor=Color.FromArgb(226,229,232),Margin=new Padding(5,2,3,4)};editorPane.Controls.Add(sqlVariableStatus,0,1);var editorResizeHint=new Label{Text="Arraste o divisor horizontal ou use Ctrl+Alt+Seta para cima/baixo para ajustar o editor.",AutoSize=true,ForeColor=Color.FromArgb(90,98,106),Font=new Font("Segoe UI",8),Padding=new Padding(6,2,3,4)};editorPane.Controls.Add(editorResizeHint,0,2);tableSuggestionList=new ListBox{IntegralHeight=true,Font=sqlBox.Font,TabStop=false,DisplayMember="DisplayText"};tableSuggestionList.Click+=(s,e)=>ApplySelectedTableSuggestion();tableSuggestionPopup=new Panel{Size=new Size(260,140),BorderStyle=BorderStyle.FixedSingle,BackColor=Color.FromArgb(236,238,240),Visible=false};tableSuggestionPopup.Controls.Add(tableSuggestionList);tableSuggestionList.Dock=DockStyle.Fill;Controls.Add(tableSuggestionPopup);sqlAssistTimer=new System.Windows.Forms.Timer{Interval=250};sqlAssistTimer.Tick+=(s,e)=>{sqlAssistTimer.Stop();RefreshSqlEditorAssist();};sqlSyntaxTimer=new System.Windows.Forms.Timer{Interval=350};sqlSyntaxTimer.Tick+=(s,e)=>{sqlSyntaxTimer.Stop();HighlightSqlSyntax();};((SqlEditorBox)sqlBox).BeforeTextSet=ResetSqlHighlight;
+        sqlBox.TextChanged+=(s,e)=>{if(applyingSqlHighlight)return;QueueSqlEditorAssist();QueueSqlSyntaxHighlight();};UpdateVariableDiagnostics();QueueSqlSyntaxHighlight();sqlBox.KeyDown+=SqlBoxSuggestionKeyDown;sqlBox.KeyDown+=EditorKeyDown;AttachSqlEditorContextMenu();
         var resultHeader=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,MinimumSize=new Size(0,38),ColumnCount=3,RowCount=1,Padding=new Padding(3),BackColor=Color.FromArgb(226,229,232)};
         resultHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));resultHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));resultHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));resultHeader.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         status=new Label{Text="Para começar, selecione o banco, informe a senha e clique em Conectar.",Dock=DockStyle.Fill,ForeColor=Color.DimGray,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,Margin=new Padding(3,4,3,4)};resultHeader.Controls.Add(status,0,0);
@@ -572,7 +582,7 @@ internal sealed class SavedSqlEntry {
             if(!String.Equals(declaredName,name,StringComparison.OrdinalIgnoreCase))return "A definição deve continuar sendo do objeto selecionado: "+name+".";
             if(!sql.TrimEnd().EndsWith(";",StringComparison.Ordinal))sql=sql.TrimEnd()+";";
         }
-        string output=RunIsql(sql);if(HasSqlError(output))return output;return null;
+        displayFieldSchemaCache.Clear();string output=RunIsql(sql);if(HasSqlError(output))return output;return null;
     }    void ShowAbout() { MessageBox.Show(this,"Consulta SQL Firebird\r\nVersão "+Program.VersionDisplay+"\r\n\r\nDesenvolvido por Thiago Endrigo.\r\nendrigo.araujosa@gmail.com\r\n\r\nAplicativo para consultar e analisar dados em bancos Firebird, executar scripts SQL e facilitar a manutenção de registros.","Sobre o aplicativo",MessageBoxButtons.OK,MessageBoxIcon.Information); }
     void ShowShortcuts() { MessageBox.Show(this,"ATALHOS DO EDITOR SQL\r\nF1 — Listar tabelas\r\nF3 — Localizar\r\nF4 / F8 — Próxima ocorrência\r\nF5 — Alternar maiúsculas e minúsculas\r\nF6 — Editar a grade\r\nF9 ou Ctrl+Enter — Executar SQL\r\nCtrl+Alt+F — Formatar SQL\r\nCtrl+Alt+L — Formatar seleção\r\nCtrl+Alt+R — Substituir texto\r\nCtrl+D — Duplicar linha\r\nCtrl+Z — SQL anterior do histórico da sessão\r\nCtrl+Shift+Z — SQL seguinte no histórico\r\nCtrl+Setas — Mover linha\r\n\r\nNO EDITOR SQL\r\nBotão direito — Executar SQL ou abrir e executar um arquivo\r\n\r\nNA GRADE\r\nF11 — Pesquisar resultados (todos os campos ou por campo)\r\nEnter — Confirmar valor editado\r\nBotão direito — Copiar, gerar INSERT/UPDATE e filtrar\r\n\r\nUse Consulta > Histórico SQL desta sessão para localizar e reutilizar comandos executados.\r\nUse Arquivo para abrir, salvar ou executar scripts SQL/TXT.","Atalhos e ajuda",MessageBoxButtons.OK,MessageBoxIcon.Information); }
     void ShowDatabaseInfo() { if(!Ready())return;try{string raw=RunIsql("SELECT CURRENT_USER AS USUARIO, CURRENT_TIMESTAMP AS DATA_HORA FROM RDB$DATABASE;");if(HasSqlError(raw)){ShowExecutionError("Não foi possível consultar o banco",raw,"Confira o caminho, a senha e a conexão com o banco.");return;}string size=File.Exists(dbBox.Text)?(new FileInfo(dbBox.Text).Length/1024/1024).ToString()+" MB":"Não disponível";MessageBox.Show(this,"Arquivo do banco: "+dbBox.Text+"\r\nUsuário conectado: SYSDBA\r\nTamanho do arquivo: "+size+"\r\n\r\n"+raw,"Informações do banco",MessageBoxButtons.OK,MessageBoxIcon.Information);}catch(Exception ex){ShowExecutionError("Não foi possível consultar o banco",ex.ToString(),"Confira o caminho, a senha e a conexão com o banco.");} }
@@ -614,7 +624,7 @@ internal sealed class SavedSqlEntry {
         if(String.IsNullOrWhiteSpace(script)){MessageBox.Show(this,"O arquivo está vazio. Escolha um arquivo .sql ou .txt que contenha comandos SQL.","Arquivo sem comandos",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
         if(!connectionValidated){if(MessageBox.Show(this,"Você ainda não validou a conexão nesta sessão. Deseja executar o arquivo no banco e com a senha informados?","Conexão não validada",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;}
         string executableScript=RemoveFullLineSqlComments(script);string variableError;if(!PrepareSqlVariables(executableScript,out executableScript,out variableError)){MessageBox.Show(this,variableError,"Revise as variáveis SQL",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}if(String.IsNullOrWhiteSpace(executableScript)){MessageBox.Show(this,"O arquivo contém somente comentários e linhas vazias. Inclua um comando SQL e tente novamente.","Nenhum comando encontrado",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}if(!await ConfirmDmlImpact(SplitStatements(executableScript)))return;List<string> scriptStatements=SplitStatements(executableScript);bool canCountScriptProgress=!Regex.IsMatch(executableScript,@"(?im)^\s*(?:SET\s+TERM\b|EXECUTE\s+BLOCK\b|CREATE\s+(?:OR\s+ALTER\s+)?(?:PROCEDURE|TRIGGER)\b)");int progressCount=canCountScriptProgress?Math.Max(1,scriptStatements.Count):1;
-        AddSqlHistory(executableScript);queryRunning=true;Stopwatch scriptClock=Stopwatch.StartNew();BeginCancelableQuery();CancellationToken cancellationToken=queryCancellation.Token;BeginScriptProgress(progressCount,canCountScriptProgress);lastUsedDatabase=dbBox.Text.Trim();lastExecutedSql=executableScript;SaveLastSession();SaveRecentDatabase();status.Text="Executando arquivo SQL...";status.ForeColor=Color.DarkOrange;outputBox.Text="Arquivo: "+file+Environment.NewLine+"Banco: "+dbBox.Text.Trim()+Environment.NewLine+"\r\nExecução em andamento...";resultTabs.SelectedIndex=1;
+        displayFieldSchemaCache.Clear();AddSqlHistory(executableScript);queryRunning=true;Stopwatch scriptClock=Stopwatch.StartNew();BeginCancelableQuery();CancellationToken cancellationToken=queryCancellation.Token;BeginScriptProgress(progressCount,canCountScriptProgress);lastUsedDatabase=dbBox.Text.Trim();lastExecutedSql=executableScript;SaveLastSession();SaveRecentDatabase();status.Text="Executando arquivo SQL...";status.ForeColor=Color.DarkOrange;outputBox.Text="Arquivo: "+file+Environment.NewLine+"Banco: "+dbBox.Text.Trim()+Environment.NewLine+"\r\nExecução em andamento...";resultTabs.SelectedIndex=1;
         try {
             string database=dbBox.Text.Trim(),password=passBox.Text;
             List<string> statements=scriptStatements;bool allSelects=statements.Count>0;foreach(string statement in statements)if(!IsSelectStatement(statement)){allSelects=false;break;}
@@ -740,7 +750,10 @@ internal sealed class SavedSqlEntry {
         foreach(Match reference in Regex.Matches(masked,@"(?<!:):(?<name>[A-Za-z_][A-Za-z0-9_$]*)"))references.Add(reference.Groups["name"].Value);
     }
     void UpdateVariableDiagnostics() {
-        if(sqlVariableStatus==null||sqlBox==null)return;Dictionary<string,string> definitions;HashSet<string> references,emptyValues;AnalyzeSqlVariables(out definitions,out references,out emptyValues);
+        if(sqlVariableStatus==null||sqlBox==null)return;
+        string currentSql=sqlBox.Text;
+        if(currentSql.IndexOf(':')<0){if(sqlVariableStatus.Visible)sqlVariableStatus.Visible=false;return;}
+        Dictionary<string,string> definitions;HashSet<string> references,emptyValues;AnalyzeSqlVariables(out definitions,out references,out emptyValues);
         if(definitions.Count==0&&references.Count==0&&emptyValues.Count==0){sqlVariableStatus.Visible=false;return;}
         string message="";Color foreground=Color.DarkGreen,background=Color.FromArgb(226,229,232);
         if(emptyValues.Count>0){string name="";foreach(string item in emptyValues){name=item;break;}message="A variável :"+name+" está sem valor. Exemplo: :"+name+"='21'.";foreground=Color.DarkRed;background=Color.MistyRose;}
@@ -1101,7 +1114,7 @@ internal sealed class SavedSqlEntry {
         }catch(Exception ex){ShowExecutionError("Não foi possível configurar os paths",ex.ToString(),"Confira a conexão, o acesso às pastas e os campos das tabelas EMPRESAS, CONFIG e CONFIG_FISCAL.");}
     }
     void ToggleConnection() { if(connectionValidated){if(File.Exists(PasswordFilePath())){string currentPassword=passBox.Text;if(!LoadPasswordFromFile())return;if(!String.Equals(currentPassword,passBox.Text,StringComparison.Ordinal)){connectionValidated=false;Connect();return;}}DisconnectDatabase();}else Connect(); }
-    void DisconnectDatabase() { connectionValidated=false;connectionUsesManuallyEnteredPassword=false;if(connectButton!=null)connectButton.Text="Conectar";tableNames.Clear();if(tableSuggestionPopup!=null)tableSuggestionPopup.Visible=false;SetConnectionIndicator("● Desconectado",Color.DarkRed,Color.MistyRose);if(status!=null){status.Text="Banco desconectado. Informe a senha e clique em Conectar para continuar.";status.ForeColor=Color.DimGray;} }
+    void DisconnectDatabase() { displayFieldSchemaCache.Clear();connectionValidated=false;connectionUsesManuallyEnteredPassword=false;if(connectButton!=null)connectButton.Text="Conectar";tableNames.Clear();if(tableSuggestionPopup!=null)tableSuggestionPopup.Visible=false;SetConnectionIndicator("● Desconectado",Color.DarkRed,Color.MistyRose);if(status!=null){status.Text="Banco desconectado. Informe a senha e clique em Conectar para continuar.";status.ForeColor=Color.DimGray;} }
     bool IsSqlErrorLine(string line) { string value=Regex.Replace((line??"").Trim(),@"^(?:(?:SQL|CON)>\s*)+","",RegexOptions.IgnoreCase);return Regex.IsMatch(value,@"^(?:Statement failed(?:,|\s|$)|ERROR:\s|Unable to complete network request\b|Your user name and password are not defined\b|Invalid user name or password\b|Use CONNECT or CREATE DATABASE\b)",RegexOptions.IgnoreCase); }
     bool HasSqlError(string text) { if(String.IsNullOrEmpty(text))return false;foreach(string line in text.Replace("\r\n","\n").Replace('\r','\n').Split('\n'))if(IsSqlErrorLine(line))return true;return false; }
     string Quantity(int value,string singular,string plural) { return value.ToString("N0")+" "+(value==1?singular:plural); }
@@ -1167,7 +1180,7 @@ internal sealed class SavedSqlEntry {
         } catch(Exception ex){SetConnectionIndicator("● Sem conexão",Color.DarkRed,Color.MistyRose);ShowExecutionError("Não foi possível conectar",ex.ToString(),"Não foi possível iniciar a conexão com o Firebird.");}
     }
     void LoadTableNames() {
-        tableNames.Clear();tableFields.Clear();
+        displayFieldSchemaCache.Clear();tableNames.Clear();tableFields.Clear();
         string raw=RunIsql("SELECT TRIM(RF.RDB$RELATION_NAME) AS TABLE_NAME, TRIM(RF.RDB$FIELD_NAME) AS FIELD_NAME FROM RDB$RELATION_FIELDS RF JOIN RDB$RELATIONS R ON R.RDB$RELATION_NAME=RF.RDB$RELATION_NAME WHERE COALESCE(R.RDB$SYSTEM_FLAG,0)=0 ORDER BY RF.RDB$RELATION_NAME, RF.RDB$FIELD_POSITION;");
         if(HasSqlError(raw))return;
         foreach(Dictionary<string,string> row in ParseListRows(raw)){string name,field;if(!row.TryGetValue("TABLE_NAME",out name)||!row.TryGetValue("FIELD_NAME",out field))continue;name=name.Trim();field=field.Trim();if(name.Length==0||field.Length==0)continue;if(!tableFields.ContainsKey(name)){tableFields[name]=new List<string>();tableNames.Add(name);}if(!tableFields[name].Exists(delegate(string existing){return String.Equals(existing,field,StringComparison.OrdinalIgnoreCase);}))tableFields[name].Add(field);}
@@ -1193,8 +1206,14 @@ internal sealed class SavedSqlEntry {
         string prefix=tableContext.Success?tableContext.Groups[1].Value:qualified.Success?qualified.Groups["prefix"].Value:token.Success?token.Value:"";
         if(prefix.Length<2&&!force){tableSuggestionPopup.Hide();return;}
         var candidates=new List<SqlCompletionSuggestion>();
-        if(tableContext.Success){foreach(string name in tableNames)candidates.Add(new SqlCompletionSuggestion(name,name));}
-        else{
+        var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Action<string,string> offer=delegate(string display,string insertion){
+            if(candidates.Count<80&&display.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)&&seen.Add(display))
+                candidates.Add(new SqlCompletionSuggestion(display,insertion));
+        };
+        if(tableContext.Success){
+            foreach(string name in tableNames){offer(name,name);if(candidates.Count==80)break;}
+        } else {
             string fullSql=sqlBox.Text;
             int statementStart=fullSql.LastIndexOf(';',Math.Max(0,caret-1))+1,statementEnd=fullSql.IndexOf(';',caret);
             if(statementEnd<0)statementEnd=fullSql.Length;
@@ -1202,19 +1221,34 @@ internal sealed class SavedSqlEntry {
             var refs=GetReferencedTables(statement);
             if(qualified.Success){
                 string qualifier=qualified.Groups["qual"].Value;var matched=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach(KeyValuePair<string,string> relation in refs)if(String.Equals(relation.Key,qualifier,StringComparison.OrdinalIgnoreCase)||String.Equals(relation.Value,qualifier,StringComparison.OrdinalIgnoreCase))matched.Add(relation.Value);
-                foreach(string table in matched){List<string> fields;if(tableFields.TryGetValue(table,out fields))foreach(string field in fields)candidates.Add(new SqlCompletionSuggestion(field,field));}
-            }else{
-                if(refs.Count==0)foreach(string keyword in sqlCompletionItems)candidates.Add(new SqlCompletionSuggestion(keyword,keyword));
-                var distinctTables=new HashSet<string>(StringComparer.OrdinalIgnoreCase);foreach(KeyValuePair<string,string> relation in refs)distinctTables.Add(relation.Value);
+                foreach(KeyValuePair<string,string> relation in refs)
+                    if(String.Equals(relation.Key,qualifier,StringComparison.OrdinalIgnoreCase)||String.Equals(relation.Value,qualifier,StringComparison.OrdinalIgnoreCase))matched.Add(relation.Value);
+                foreach(string table in matched){List<string> fields;if(tableFields.TryGetValue(table,out fields))
+                    foreach(string field in fields){offer(field,field);if(candidates.Count==80)break;}
+                    if(candidates.Count==80)break;
+                }
+            } else {
+                if(refs.Count==0)foreach(string keyword in sqlCompletionItems){offer(keyword,keyword);if(candidates.Count==80)break;}
+                var distinctTables=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach(KeyValuePair<string,string> relation in refs)distinctTables.Add(relation.Value);
                 bool qualify=distinctTables.Count>1;
-                foreach(KeyValuePair<string,string> relation in refs){List<string> fields;if(!tableFields.TryGetValue(relation.Value,out fields))continue;string qualifier=relation.Key;foreach(string field in fields){string insertion=qualify?qualifier+"."+field:field;string display=qualify?field+"  ["+qualifier+"]":field;candidates.Add(new SqlCompletionSuggestion(display,insertion));}}
+                foreach(KeyValuePair<string,string> relation in refs){
+                    List<string> fields;if(!tableFields.TryGetValue(relation.Value,out fields))continue;
+                    foreach(string field in fields){
+                        if(!field.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))continue;
+                        string qualifier=relation.Key;
+                        offer(qualify?field+"  ["+qualifier+"]":field,qualify?qualifier+"."+field:field);
+                        if(candidates.Count==80)break;
+                    }
+                    if(candidates.Count==80)break;
+                }
             }
         }
-        tableSuggestionList.BeginUpdate();tableSuggestionList.Items.Clear();
-        var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);int added=0;
-        foreach(SqlCompletionSuggestion item in candidates){if(item.DisplayText.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)&&seen.Add(item.DisplayText)){tableSuggestionList.Items.Add(item);if(++added>=80)break;}}
-        tableSuggestionList.EndUpdate();
+        tableSuggestionList.BeginUpdate();
+        try {
+            tableSuggestionList.Items.Clear();
+            foreach(SqlCompletionSuggestion item in candidates)tableSuggestionList.Items.Add(item);
+        } finally { tableSuggestionList.EndUpdate(); }
         if(tableSuggestionList.Items.Count==0){tableSuggestionPopup.Hide();return;}
         int selectedIndex=0;
         if(!force&&previouslySelected.Length>0){
@@ -1240,7 +1274,7 @@ internal sealed class SavedSqlEntry {
     }
     void ApplySelectedTableSuggestion() {
         SqlCompletionSuggestion suggestion=tableSuggestionList.SelectedItem as SqlCompletionSuggestion;if(suggestion==null)return;int caret=sqlBox.SelectionStart;int contextStart=Math.Max(0,caret-4096);string before=sqlBox.Text.Substring(contextStart,caret-contextStart);int previousStatement=before.LastIndexOf(';');if(previousStatement>=0)before=before.Substring(previousStatement+1);Match tableContext=Regex.Match(before,@"(?is)\b(?:FROM|JOIN|UPDATE|INTO)\s+([A-Za-z0-9_$]*)$");Match token=Regex.Match(before,@"[A-Za-z0-9_$]*$");if(!token.Success){tableSuggestionPopup.Hide();return;}
-        string value=suggestion.InsertText;int start=caret-token.Length;applyingTableSuggestion=true;try{sqlBox.Text=sqlBox.Text.Remove(start,token.Length).Insert(start,value);sqlBox.SelectionStart=start+value.Length;}finally{applyingTableSuggestion=false;}tableSuggestionPopup.Hide();sqlBox.Focus();sqlBox.SelectionStart=start+value.Length;
+        string value=suggestion.InsertText;int start=caret-token.Length;applyingTableSuggestion=true;try{sqlBox.Select(start,token.Length);sqlBox.SelectedText=value;sqlBox.SelectionStart=start+value.Length;}finally{applyingTableSuggestion=false;}tableSuggestionPopup.Hide();sqlBox.Focus();sqlBox.SelectionStart=start+value.Length;
     }
     void QueueSqlEditorAssist() { if(sqlAssistTimer==null)return;sqlAssistTimer.Stop();sqlAssistTimer.Start(); }
     [DllImport("user32.dll",EntryPoint="SendMessageW",ExactSpelling=true)] static extern IntPtr SendEditorMessage(IntPtr handle,int message,IntPtr wParam,IntPtr lParam);
@@ -1256,22 +1290,85 @@ internal sealed class SavedSqlEntry {
         return Color.FromArgb(125,190,245);
     }
     void QueueSqlSyntaxHighlight() { if(sqlSyntaxTimer==null)return;sqlSyntaxTimer.Stop();sqlSyntaxTimer.Start(); }
+    string highlightedSql;
+    List<Match> highlightedTokens;
+    bool applyingSqlHighlight;
+    void ResetSqlHighlight() { highlightedSql=null;highlightedTokens=null; }
+        static readonly string SqlSyntaxPattern=@"--[^\r\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'|""(?:""""|[^""])*""|:[A-Za-z_][A-Za-z0-9_$]*|\b(?:SELECT|DISTINCT|FROM|WHERE|AND|OR|NOT|IN|EXISTS|BETWEEN|LIKE|IS|NULL|AS|ON|JOIN|INNER|LEFT|RIGHT|FULL|OUTER|CROSS|GROUP|BY|HAVING|ORDER|ASC|DESC|FIRST|SKIP|ROWS|OFFSET|UNION|CASE|WHEN|THEN|ELSE|END|WITH|RECURSIVE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|MERGE|RETURNING|CREATE|ALTER|DROP|TABLE|VIEW|INDEX|TRIGGER|PROCEDURE|EXECUTE|COMMIT|ROLLBACK|PRIMARY|KEY|FOREIGN|REFERENCES|UNIQUE|CHECK|DEFAULT|CONSTRAINT|CAST|COALESCE|NULLIF|COUNT|SUM|AVG|MIN|MAX|UPPER|LOWER|SUBSTRING|TRIM|CURRENT_DATE|CURRENT_TIME|CURRENT_TIMESTAMP|CURRENT_USER|GEN_ID|EXTRACT|DATEADD|DATEDIFF|CONTAINING|STARTING|SIMILAR|PLAN|DECLARE|SUSPEND|COLLATE)\b|\b\d+(?:[.,]\d+)?\b";
+    static bool SameSyntaxToken(Match a,Match b,int offset) {
+        return a.Index+offset==b.Index && a.Length==b.Length &&
+            String.Equals(a.Value,b.Value,StringComparison.Ordinal);
+    }
+    internal static void GetSqlHighlightRange(string previousText,List<Match> previousTokens,
+        string text,List<Match> tokens,out int start,out int end) {
+        start=0;end=text.Length;
+        if(previousText!=null&&previousTokens!=null&&!String.Equals(previousText,text,StringComparison.Ordinal)){
+            int prefix=0,limit=Math.Min(previousText.Length,text.Length);
+            while(prefix<limit&&previousText[prefix]==text[prefix])prefix++;
+            int suffix=0;
+            while(suffix<limit-prefix&&previousText[previousText.Length-1-suffix]==text[text.Length-1-suffix])suffix++;
+            int left=0;
+            while(left<previousTokens.Count&&left<tokens.Count){
+                Match a=previousTokens[left],b=tokens[left];
+                if(a.Index+a.Length>prefix||!SameSyntaxToken(a,b,0))break;
+                start=b.Index+b.Length;left++;
+            }
+            // Compare tokens as well as text so multiline lexical changes extend
+            // the recoloring range as far as necessary.
+            int oldIndex=previousTokens.Count-1,newIndex=tokens.Count-1;
+            int shift=text.Length-previousText.Length;
+            while(oldIndex>=left&&newIndex>=left){
+                Match a=previousTokens[oldIndex],b=tokens[newIndex];
+                if(b.Index<text.Length-suffix||!SameSyntaxToken(a,b,shift))break;
+                end=b.Index;oldIndex--;newIndex--;
+            }
+            start=Math.Min(start,prefix);
+            end=Math.Max(end,text.Length-suffix);
+        }
+    }
     void HighlightSqlSyntax() {
-        if(sqlBox==null||sqlBox.IsDisposed||IsDisposed||sqlBox.TextLength==0)return;
-        if(sqlBox.TextLength>40000||sqlBox.Lines.Length>100)return;
-        string text=sqlBox.Text;int selectionStart=sqlBox.SelectionStart,selectionLength=sqlBox.SelectionLength,firstVisible=0;if(selectionLength>0)return;
+        if(sqlBox==null||sqlBox.IsDisposed||IsDisposed)return;
+        if(sqlBox.TextLength==0){ResetSqlHighlight();return;}
+        if(sqlBox.TextLength>40000||sqlBox.Lines.Length>100){ResetSqlHighlight();return;}
+        int selectionStart=sqlBox.SelectionStart,selectionLength=sqlBox.SelectionLength;
+        if(selectionLength>0){ResetSqlHighlight();return;}
+        string text=sqlBox.Text;
+        var tokens=new List<Match>();
+        foreach(Match match in Regex.Matches(text,SqlSyntaxPattern,RegexOptions.IgnoreCase))tokens.Add(match);
+        int start,end;
+        GetSqlHighlightRange(highlightedSql,highlightedTokens,text,tokens,out start,out end);
+        int firstVisible=0;
         try{firstVisible=SendEditorMessage(sqlBox.Handle,0x00CE,IntPtr.Zero,IntPtr.Zero).ToInt32();}catch{}
-        string pattern=@"--[^\r\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'|""(?:""""|[^""])*""|:[A-Za-z_][A-Za-z0-9_$]*|\b(?:SELECT|DISTINCT|FROM|WHERE|AND|OR|NOT|IN|EXISTS|BETWEEN|LIKE|IS|NULL|AS|ON|JOIN|INNER|LEFT|RIGHT|FULL|OUTER|CROSS|GROUP|BY|HAVING|ORDER|ASC|DESC|FIRST|SKIP|ROWS|OFFSET|UNION|CASE|WHEN|THEN|ELSE|END|WITH|RECURSIVE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|MERGE|RETURNING|CREATE|ALTER|DROP|TABLE|VIEW|INDEX|TRIGGER|PROCEDURE|EXECUTE|COMMIT|ROLLBACK|PRIMARY|KEY|FOREIGN|REFERENCES|UNIQUE|CHECK|DEFAULT|CONSTRAINT|CAST|COALESCE|NULLIF|COUNT|SUM|AVG|MIN|MAX|UPPER|LOWER|SUBSTRING|TRIM|CURRENT_DATE|CURRENT_TIME|CURRENT_TIMESTAMP|CURRENT_USER|GEN_ID|EXTRACT|DATEADD|DATEDIFF|CONTAINING|STARTING|SIMILAR|PLAN|DECLARE|SUSPEND|COLLATE)\b|\b\d+(?:[.,]\d+)?\b";
-        MatchCollection tokens=Regex.Matches(text,pattern,RegexOptions.IgnoreCase);
-        IntPtr editorHandle=sqlBox.Handle;bool caretHidden=false,redrawDisabled=false;sqlBox.SuspendLayout();
+        IntPtr editorHandle=sqlBox.Handle;bool caretHidden=false,redrawDisabled=false;
+        applyingSqlHighlight=true;
+        sqlBox.SuspendLayout();
         try {
-            if(sqlBox.Focused)caretHidden=HideCaret(editorHandle);SendEditorMessage(editorHandle,0x000B,IntPtr.Zero,IntPtr.Zero);redrawDisabled=true;
-            sqlBox.SelectAll();sqlBox.SelectionColor=Color.FromArgb(230,232,235);
-            foreach(Match token in tokens){sqlBox.Select(token.Index,token.Length);sqlBox.SelectionColor=SqlTokenColor(token);}
-            selectionStart=Math.Max(0,Math.Min(selectionStart,sqlBox.TextLength));selectionLength=Math.Max(0,Math.Min(selectionLength,sqlBox.TextLength-selectionStart));sqlBox.Select(selectionStart,selectionLength);
-            if(selectionLength==0){Color caretColor=Color.FromArgb(230,232,235);foreach(Match token in tokens)if(selectionStart>=token.Index&&selectionStart<=token.Index+token.Length){caretColor=SqlTokenColor(token);break;}sqlBox.SelectionColor=caretColor;}
-        } finally { sqlBox.ResumeLayout();if(redrawDisabled){SendEditorMessage(editorHandle,0x000B,new IntPtr(1),IntPtr.Zero);sqlBox.Invalidate();}if(caretHidden&&sqlBox.Focused)ShowCaret(editorHandle); }
-        try{int now=SendEditorMessage(sqlBox.Handle,0x00CE,IntPtr.Zero,IntPtr.Zero).ToInt32();int delta=firstVisible-now;if(delta!=0)SendEditorMessage(sqlBox.Handle,0x00B6,IntPtr.Zero,new IntPtr(delta));}catch{}
+            if(sqlBox.Focused)caretHidden=HideCaret(editorHandle);
+            SendEditorMessage(editorHandle,0x000B,IntPtr.Zero,IntPtr.Zero);redrawDisabled=true;
+            if(end>start){
+                sqlBox.Select(start,end-start);sqlBox.SelectionColor=Color.FromArgb(230,232,235);
+                foreach(Match token in tokens){
+                    if(token.Index>=end)break;
+                    if(token.Index+token.Length<=start)continue;
+                    int from=Math.Max(start,token.Index),to=Math.Min(end,token.Index+token.Length);
+                    sqlBox.Select(from,to-from);sqlBox.SelectionColor=SqlTokenColor(token);
+                }
+            }
+            selectionStart=Math.Max(0,Math.Min(selectionStart,sqlBox.TextLength));
+            sqlBox.Select(selectionStart,0);
+            Color caretColor=Color.FromArgb(230,232,235);
+            foreach(Match token in tokens)if(selectionStart>=token.Index&&selectionStart<=token.Index+token.Length){caretColor=SqlTokenColor(token);break;}
+            sqlBox.SelectionColor=caretColor;
+            highlightedSql=text;highlightedTokens=tokens;
+        } catch { ResetSqlHighlight();throw; }
+        finally {
+            sqlBox.ResumeLayout();
+            if(redrawDisabled){SendEditorMessage(editorHandle,0x000B,new IntPtr(1),IntPtr.Zero);sqlBox.Invalidate();}
+            if(caretHidden&&sqlBox.Focused)ShowCaret(editorHandle);
+            applyingSqlHighlight=false;
+        }
+        try{int now=SendEditorMessage(editorHandle,0x00CE,IntPtr.Zero,IntPtr.Zero).ToInt32();
+            int delta=firstVisible-now;if(delta!=0)SendEditorMessage(editorHandle,0x00B6,IntPtr.Zero,new IntPtr(delta));}catch{}
     }
     void RefreshSqlEditorAssist() { if(sqlBox==null||sqlBox.IsDisposed||IsDisposed)return;if(sqlBox.TextLength>40000||sqlBox.Lines.Length>100){if(sqlVariableStatus!=null){sqlVariableStatus.Text="Script extenso: validação visual de variáveis pausada para manter o editor responsivo. A execução e a substituição continuam disponíveis.";sqlVariableStatus.ForeColor=Color.DimGray;sqlVariableStatus.BackColor=Color.FromArgb(226,229,232);sqlVariableStatus.Visible=true;}UpdateTableSuggestions();return;}UpdateVariableDiagnostics();UpdateTableSuggestions(); }
     bool IsSelectStatement(string sql) { return Regex.IsMatch(sql??"",@"^\s*(SELECT|WITH)\b",RegexOptions.IgnoreCase); }
@@ -1520,11 +1617,12 @@ internal sealed class SavedSqlEntry {
     }
     async Task LoadDisplayFieldScales(QueryResultState state,string executable,string database,string password) {
         if(state==null||state.Grid==null)return;string relation=GetExportTableName(state.Sql);if(String.IsNullOrWhiteSpace(relation))return;Dictionary<string,FieldSchemaInfo> schema;
-        if(!displayFieldSchemaCache.TryGetValue(relation,out schema)){
+        string cacheKey=database+"\0"+relation;
+        if(!displayFieldSchemaCache.TryGetValue(cacheKey,out schema)){
             string safeRelation=relation.Replace("'","''");string query="SELECT TRIM(RF.RDB$FIELD_NAME) AS FIELD_NAME, F.RDB$FIELD_TYPE AS FIELD_TYPE, F.RDB$FIELD_SCALE AS FIELD_SCALE, F.RDB$FIELD_SUB_TYPE AS FIELD_SUB_TYPE, TRIM(CS.RDB$CHARACTER_SET_NAME) AS CHARSET_NAME FROM RDB$RELATION_FIELDS RF JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME=RF.RDB$FIELD_SOURCE LEFT JOIN RDB$CHARACTER_SETS CS ON CS.RDB$CHARACTER_SET_ID=F.RDB$CHARACTER_SET_ID WHERE RF.RDB$RELATION_NAME='"+safeRelation+"' ORDER BY RF.RDB$FIELD_POSITION;";
             Tuple<DataTable,string> metadata=await Task.Run(delegate{string diagnostic;DataTable data=RunSelectIsql(query,executable,database,password,out diagnostic);return Tuple.Create(data,diagnostic);});if(HasSqlError(metadata.Item2))return;schema=new Dictionary<string,FieldSchemaInfo>(StringComparer.OrdinalIgnoreCase);
             foreach(DataRow row in metadata.Item1.Rows){string name=Convert.ToString(row["FIELD_NAME"]).Trim();if(name.Length==0)continue;var info=new FieldSchemaInfo();int.TryParse(Convert.ToString(row["FIELD_TYPE"]),out info.Type);int.TryParse(Convert.ToString(row["FIELD_SCALE"]),out info.Scale);int.TryParse(Convert.ToString(row["FIELD_SUB_TYPE"]),out info.SubType);info.CharacterSet=Convert.ToString(row["CHARSET_NAME"]).Trim();schema[name]=info;}
-            displayFieldSchemaCache[relation]=schema;
+            displayFieldSchemaCache[cacheKey]=schema;
         }
         foreach(DataGridViewColumn column in state.Grid.Columns){FieldSchemaInfo info;if(!schema.TryGetValue(column.Name,out info))continue;state.FieldTypes[column.Name]=info.Type;state.FieldSubTypes[column.Name]=info.SubType;state.FieldCharacterSets[column.Name]=info.CharacterSet;if(IsNumericFieldType(info.Type)&&(info.Scale<0||info.Type==10||info.Type==11||info.Type==25||info.Type==26||info.Type==27))state.FieldScales[column.Name]=info.Scale;}
         AddBlobViewButtons(state);state.Grid.Refresh();
@@ -2065,7 +2163,7 @@ internal sealed class SavedSqlEntry {
             ClearResultPages();var statements=SplitStatements(sql);bool allSelects=statements.Count>0;foreach(string statement in statements)if(!IsSelectStatement(statement)){allSelects=false;break;}
             if(allSelects){string executable=IsqlPath();if(executable==null){status.Text="Consulta cancelada: não foi localizado o isql.exe.";status.ForeColor=Color.DarkRed;return;}string database=dbBox.Text.Trim(),password=passBox.Text;bool[] pagesShown=new bool[statements.Count],confirmedLargeResults=new bool[statements.Count],cancelledByUser=new bool[statements.Count];var executed=await Task.Run(delegate(){var results=new List<Tuple<DataTable,string>>();for(int resultIndex=0;resultIndex<statements.Count;resultIndex++){string statement=statements[resultIndex];int pageIndex=resultIndex;string diagnostic;string fetchSql=AddDbKeyLocator(statement);Func<DataTable,List<Dictionary<string,string>>,bool> onBatch=delegate(DataTable partial,List<Dictionary<string,string>> batch){if(IsDisposed)return false;bool keepGoing=true;Invoke((Action)delegate{if(IsDisposed){keepGoing=false;return;}if(!pagesShown[pageIndex]){AddResultPage(statement,partial,pageIndex+1,batch);pagesShown[pageIndex]=true;resultTabs.SelectedIndex=0;}AppendStreamedRows(partial,batch);QueryResultState streamedState=queryStates[queryStates.Count-1];status.Text="Carregando resultado: "+streamedState.Table.Rows.Count.ToString("N0")+" registros recebidos; a grade já está disponível.";status.ForeColor=Color.DarkOrange;if(!confirmedLargeResults[pageIndex]&&streamedState.Table.Rows.Count>LargeResultWarningThreshold){DialogResult answer=MessageBox.Show(this,"Esta consulta já retornou mais de 10.000 registros e pode levar mais tempo para carregar. Para resultados grandes, refine a consulta com WHERE ou aplique filtros. Deseja continuar e exibir todos os registros?\r\n\r\nSim — continuar carregando todos os registros\r\nNão — cancelar esta consulta e as próximas consultas do SQL","Muitos registros",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2);confirmedLargeResults[pageIndex]=answer==DialogResult.Yes;if(!confirmedLargeResults[pageIndex]){cancelledByUser[pageIndex]=true;keepGoing=false;}}});return keepGoing;};DataTable table=RunSelectIsql(fetchSql,executable,database,password,onBatch,cancellationToken,out diagnostic);results.Add(Tuple.Create(table,diagnostic));if(HasSqlError(diagnostic)||cancelledByUser[pageIndex])break;}return results;});if(cancellationToken.IsCancellationRequested){ClearResultPages();outputBox.Text="Consulta interrompida pelo usuário. O resultado parcial foi descartado.";resultTabs.SelectedIndex=1;status.Text="Consulta interrompida. Execute novamente quando desejar.";status.ForeColor=Color.DarkGoldenrod;SetConnectionIndicator("● Conectado",Color.DarkGreen,Color.Honeydew);return;}var logs=new StringBuilder();for(int i=0;i<executed.Count;i++){if(i<cancelledByUser.Length&&cancelledByUser[i]){ClearResultPages();outputBox.Text="Consulta cancelada pelo usuário após atingir o limite de 10.000 registros. Nenhum resultado parcial foi mantido.";resultTabs.SelectedIndex=1;status.Text="Consulta cancelada. Use WHERE ou filtros para reduzir os resultados.";status.ForeColor=Color.DarkGoldenrod;SetConnectionIndicator("● Conectado",Color.DarkGreen,Color.Honeydew);return;}int number=i+1;string statement=statements[i],output=executed[i].Item2;logs.AppendLine("Consulta "+number.ToString()+" ("+(GetSimpleTableName(statement).Length>0?GetSimpleTableName(statement):"resultado")+")");if(HasSqlError(output)){outputBox.Text=logs.ToString()+Environment.NewLine+output;ShowExecutionError("Não foi possível executar a consulta",output,"Revise a consulta e tente novamente.");SetConnectionIndicator("● Sem conexão",Color.DarkRed,Color.MistyRose);return;}if(!pagesShown[i])AddResultPage(statement,executed[i].Item1,number);else executed[i].Item1.AcceptChanges();await LoadDisplayFieldScales(queryStates[queryStates.Count-1],executable,database,password);logs.AppendLine(queryStates[queryStates.Count-1].Table.Rows.Count+" registro(s) carregados.");}
                 logs.AppendLine("Duração: "+FormatExecutionDuration(executionClock.Elapsed));outputBox.Text=logs.ToString();if(statements.Count>1)ShowStackedResults();else ActivateSelectedResult();SetConnectionIndicator("● Conectado",Color.DarkGreen,Color.Honeydew);int total=0;foreach(var state in queryStates)total+=state.Table.Rows.Count;status.Text=statements.Count>1?Quantity(statements.Count,"consulta concluída","consultas concluídas")+"; "+Quantity(total,"registro carregado","registros carregados")+".":(total>0?"Consulta concluída: "+Quantity(total,"registro","registros")+".":"Consulta concluída sem registros. Confira os filtros ou critérios da consulta.");if(statements.Count==1&&activeState!=null&&!activeState.CanEdit&&activeState.TableName.Length>0)status.Text+=" Clique em Editar grade para verificar se esta tabela permite alterações.";status.Text+=" Tempo: "+FormatExecutionDuration(executionClock.Elapsed)+".";status.ForeColor=total>0?Color.DarkGreen:Color.DarkGoldenrod;resultTabs.SelectedIndex=0;return;}
-            string executionDatabase=dbBox.Text.Trim(),executionPassword=passBox.Text;string raw=await Task.Run(delegate{return RunIsql(sql,executionDatabase,executionPassword,cancellationToken);});if(cancellationToken.IsCancellationRequested){outputBox.Text="Execução interrompida pelo usuário. Uma alteração pode ter sido concluída imediatamente antes do cancelamento; confira o banco antes de repetir o comando.";resultTabs.SelectedIndex=1;status.Text="Execução interrompida. Confira se o comando chegou a ser aplicado.";status.ForeColor=Color.DarkGoldenrod;MessageBox.Show(this,status.Text,"Execução interrompida",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}string affectedSummary=DmlAffectedSummary(sql,raw);outputBox.Text=(lastDmlPreflightSummary.Length>0?lastDmlPreflightSummary+Environment.NewLine+Environment.NewLine:"")+raw+(affectedSummary.Length>0?Environment.NewLine+Environment.NewLine+"RESUMO DE REGISTROS AFETADOS\r\n"+affectedSummary:"");if(HasSqlError(raw)){ShowExecutionError("Não foi possível executar o SQL",raw,"Revise o SQL e tente novamente.");SetConnectionIndicator("● Sem conexão",Color.DarkRed,Color.MistyRose);return;}
+            displayFieldSchemaCache.Clear();string executionDatabase=dbBox.Text.Trim(),executionPassword=passBox.Text;string raw=await Task.Run(delegate{return RunIsql(sql,executionDatabase,executionPassword,cancellationToken);});if(cancellationToken.IsCancellationRequested){outputBox.Text="Execução interrompida pelo usuário. Uma alteração pode ter sido concluída imediatamente antes do cancelamento; confira o banco antes de repetir o comando.";resultTabs.SelectedIndex=1;status.Text="Execução interrompida. Confira se o comando chegou a ser aplicado.";status.ForeColor=Color.DarkGoldenrod;MessageBox.Show(this,status.Text,"Execução interrompida",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}string affectedSummary=DmlAffectedSummary(sql,raw);outputBox.Text=(lastDmlPreflightSummary.Length>0?lastDmlPreflightSummary+Environment.NewLine+Environment.NewLine:"")+raw+(affectedSummary.Length>0?Environment.NewLine+Environment.NewLine+"RESUMO DE REGISTROS AFETADOS\r\n"+affectedSummary:"");if(HasSqlError(raw)){ShowExecutionError("Não foi possível executar o SQL",raw,"Revise o SQL e tente novamente.");SetConnectionIndicator("● Sem conexão",Color.DarkRed,Color.MistyRose);return;}
             if(statements.Count==1&&IsSelectStatement(statements[0])){AddResultPage(statements[0],raw,1);ActivateSelectedResult();status.Text=resultTable.Rows.Count>0?"Consulta concluída: "+Quantity(resultTable.Rows.Count,"registro","registros")+".":"Consulta concluída sem registros. Confira os filtros ou critérios da consulta.";resultTabs.SelectedIndex=0;}
             else{status.Text=affectedSummary.Length>0?affectedSummary:"Comando concluído. Abra Detalhes da execução para ver a resposta do Firebird.";resultTabs.SelectedIndex=1;}
             status.Text+=" Tempo: "+FormatExecutionDuration(executionClock.Elapsed)+".";status.ForeColor=Color.DarkGreen;SetConnectionIndicator("● Conectado",Color.DarkGreen,Color.Honeydew);
