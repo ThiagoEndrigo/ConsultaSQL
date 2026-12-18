@@ -14,9 +14,9 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Consulta SQL Firebird")]
 [assembly: System.Reflection.AssemblyProduct("Consulta SQL Firebird")]
-[assembly: System.Reflection.AssemblyVersion("0.2.62.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.62.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.62")]
+[assembly: System.Reflection.AssemblyVersion("0.2.63.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.63.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.63")]
 
 internal static class GeneratedFileUX {
     public static void AskOpenFolder(IWin32Window owner,string filePath,string title) {
@@ -158,11 +158,19 @@ internal sealed class ResultDataGridView : DataGridView {
     void ReportCopyFailure() { EventHandler handler=CopyFailed;if(handler!=null)handler(this,EventArgs.Empty); }
     protected override bool ProcessCmdKey(ref Message msg,Keys keyData) {
         if(HandleCopyInsert(keyData)||HandleHomeEnd(keyData))return true;
-        return base.ProcessCmdKey(ref msg,keyData);
+        try { return base.ProcessCmdKey(ref msg,keyData); }
+        catch(ExternalException) {
+            if((keyData&Keys.KeyCode)!=Keys.Insert)throw;
+            ReportCopyFailure();return true;
+        }
     }
     protected override bool ProcessDialogKey(Keys keyData) {
         if(HandleCopyInsert(keyData)||HandleHomeEnd(keyData))return true;
-        return base.ProcessDialogKey(keyData);
+        try { return base.ProcessDialogKey(keyData); }
+        catch(ExternalException) {
+            if((keyData&Keys.KeyCode)!=Keys.Insert)throw;
+            ReportCopyFailure();return true;
+        }
     }
 }
 internal sealed class ResultGridDivider : Panel {
