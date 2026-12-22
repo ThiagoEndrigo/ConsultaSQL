@@ -14,9 +14,9 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Consulta SQL Firebird")]
 [assembly: System.Reflection.AssemblyProduct("Consulta SQL Firebird")]
-[assembly: System.Reflection.AssemblyVersion("0.2.87.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.87.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.87")]
+[assembly: System.Reflection.AssemblyVersion("0.2.89.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.89.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.89")]
 
 internal static class GeneratedFileUX {
     public static void AskOpenFolder(IWin32Window owner,string filePath,string title) {
@@ -548,6 +548,19 @@ internal sealed class TraceDisplayEvent {
         int end=index+word.Length;
         return end<=text.Length&&String.Compare(text,index,word,0,word.Length,StringComparison.OrdinalIgnoreCase)==0&&(end==text.Length||!(Char.IsLetterOrDigit(text[end])||text[end]=='_'||text[end]=='$'));
     }
+    static List<string> InsertFields(string remainder,int offset) {
+        var fields=new List<string>();
+        Match list=Regex.Match(remainder.Substring(offset),@"^\s*\((?<fields>[^)]*)\)");
+        if(!list.Success)return fields;
+        foreach(Match field in Regex.Matches(list.Groups["fields"].Value, @"""(?:""""|[^""])+""|[A-Z_][A-Z0-9_$]*",RegexOptions.IgnoreCase))
+            fields.Add(field.Value.Trim('"').Replace("\"\"","\""));
+        return fields;
+    }
+    public string FieldSummary() {
+        if(FieldNames.Count==0)return "—";
+        if(FieldNames.Count<=2)return String.Join(", ",FieldNames.ToArray());
+        return FieldNames[0]+", "+FieldNames[1]+" (+"+(FieldNames.Count-2).ToString()+")";
+    }
     public static bool IsHeader(string line) {return Regex.IsMatch(line??"",@"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}");}
     public static TraceDisplayEvent Parse(string raw) {
         Match sql=Regex.Match(raw,@"(?im)^\s*(?<sql>(?<action>INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|EXECUTE\s+PROCEDURE)\s+(?<table>""(?:""""|[^""])+""|[A-Z_][A-Z0-9_$]*))");
@@ -565,7 +578,7 @@ internal sealed class TraceDisplayEvent {
         string remainder=raw.Substring(sql.Groups["sql"].Index);
         string preview=remainder.Split('\n')[0].Trim();
         string action=sql.Groups["action"].Value.ToUpperInvariant();
-        var names=action=="UPDATE"?UpdateFieldNames(remainder):new List<string>();
+        var names=action=="UPDATE"?UpdateFieldNames(remainder):action=="INSERT INTO"?InsertFields(raw,sql.Groups["sql"].Index+sql.Groups["sql"].Length):new List<string>();
         return new TraceDisplayEvent{Time=first.Length>=19?first.Substring(11,8):"",Action=action,Table=sql.Groups["table"].Value.Trim('"'),Sql=preview,Raw=raw,FieldNames=names,Fields=String.Join(", ",names.ToArray())};
     }
 }
@@ -574,9 +587,12 @@ internal sealed class DatabaseTraceForm : Form {
     readonly TextBox output;
     readonly DataGridView grid;
     readonly TextBox search;
-    readonly CheckBox writesOnly;
+    readonly CheckBox writesOnly,pauseView;
     readonly Label countLabel;
     readonly List<TraceDisplayEvent> events=new List<TraceDisplayEvent>();
+    readonly List<TraceDisplayEvent> newDisplayEvents=new List<TraceDisplayEvent>();
+    TraceDisplayEvent displayedItem;
+    bool updatingGrid;
     readonly StringBuilder currentEvent=new StringBuilder();
     DateTime lastLineAt;
     int receivedEvents;
@@ -610,27 +626,41 @@ internal sealed class DatabaseTraceForm : Form {
         }
         start=new Button{Text="▶ Iniciar rastreamento",AutoSize=true,Height=34,BackColor=Color.FromArgb(33,105,153),ForeColor=Color.White,FlatStyle=FlatStyle.Flat};stop=new Button{Text="■ Parar",AutoSize=true,Height=34,Enabled=false};save=new Button{Text="Salvar log...",AutoSize=true,Height=34,Enabled=false};
         clear=new Button{Text="Limpar logs",AutoSize=true,Height=34,Enabled=false};
-        buttons.Controls.Add(start);buttons.Controls.Add(stop);buttons.Controls.Add(save);buttons.Controls.Add(clear);
-        routines=new CheckBox{Text="Incluir procedures e triggers",AutoSize=true,Checked=true,Margin=new Padding(12,8,3,3)};buttons.Controls.Add(routines);layout.Controls.Add(buttons,0,0);
+        var copySelection=new Button{Text="Copiar seleção",AutoSize=true,Height=34};
+        var copyEvent=new Button{Text="Copiar evento",AutoSize=true,Height=34};
+        buttons.Controls.Add(start);buttons.Controls.Add(stop);buttons.Controls.Add(save);buttons.Controls.Add(clear);buttons.Controls.Add(copySelection);buttons.Controls.Add(copyEvent);
+        routines=new CheckBox{Text="Incluir procedures e triggers",AutoSize=true,Checked=false,Margin=new Padding(12,8,3,3)};buttons.Controls.Add(routines);layout.Controls.Add(buttons,0,0);
         layout.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(950,0),Text="Inicie a captura, altere a configuração no sistema e selecione uma gravação para ver o SQL e os parâmetros disponíveis.",Padding=new Padding(0,7,0,8),ForeColor=Color.DimGray},0,1);
         var filters=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
-        writesOnly=new CheckBox{Text="Mostrar apenas gravações",Checked=true,AutoSize=true,Margin=new Padding(3,6,12,3)};filters.Controls.Add(writesOnly);
+        writesOnly=new CheckBox{Text="Mostrar alterações SQL",Checked=true,AutoSize=true,Margin=new Padding(3,6,12,3)};filters.Controls.Add(writesOnly);
+        pauseView=new CheckBox{Text="Pausar lista",AutoSize=true,Margin=new Padding(3,6,12,3)};filters.Controls.Add(pauseView);
         filters.Controls.Add(new Label{Text="Buscar",AutoSize=true,Margin=new Padding(3,7,5,3)});
         search=new TextBox{Width=220};filters.Controls.Add(search);
         countLabel=new Label{Text="0 eventos",AutoSize=true,Margin=new Padding(12,7,3,3),ForeColor=Color.DimGray};filters.Controls.Add(countLabel);layout.Controls.Add(filters,0,2);
         var split=new SplitContainer{Size=new Size(900,400),Dock=DockStyle.Fill,Orientation=Orientation.Horizontal,SplitterDistance=220,Panel1MinSize=80,Panel2MinSize=80,SplitterWidth=6};
-        grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,BackgroundColor=Color.White};
+        grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=true,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,BackgroundColor=Color.White,AlternatingRowsDefaultCellStyle=new DataGridViewCellStyle{BackColor=Color.FromArgb(241,245,248)}};
         grid.Columns.Add("Hora","Hora");grid.Columns.Add("Acao","Operação");grid.Columns.Add("Tabela","Tabela / procedure");
-        grid.Columns.Add(new DataGridViewButtonColumn{Name="Campos",HeaderText="Campos no SET",UseColumnTextForButtonValue=false,FlatStyle=FlatStyle.Flat});
-        grid.Columns.Add("Sql","SQL");grid.Columns[0].FillWeight=15;grid.Columns[1].FillWeight=18;grid.Columns[2].FillWeight=23;grid.Columns[3].FillWeight=23;grid.Columns[4].FillWeight=60;
-        grid.Columns[3].MinimumWidth=95;
-        grid.CellContentClick+=(s,e)=>{if(e.RowIndex>=0&&e.ColumnIndex==3){var item=grid.Rows[e.RowIndex].Tag as TraceDisplayEvent;if(item!=null&&!String.IsNullOrEmpty(item.Fields))ShowFields(item);}};
+        grid.Columns.Add("Campos","Campos");
+        grid.Columns.Add(new DataGridViewButtonColumn{Name="Detalhes",HeaderText="",UseColumnTextForButtonValue=false,FlatStyle=FlatStyle.Flat});
+        grid.Columns[0].FillWeight=14;grid.Columns[1].FillWeight=18;grid.Columns[2].FillWeight=28;grid.Columns[3].FillWeight=55;grid.Columns[4].FillWeight=16;grid.Columns[4].MinimumWidth=85;
+        grid.CellContentClick+=(s,e)=>{if(e.RowIndex>=0&&e.ColumnIndex==4){var item=grid.Rows[e.RowIndex].Tag as TraceDisplayEvent;if(item!=null&&item.FieldNames.Count>0)ShowFields(item);}};
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("Copiar seleção",null,(s,e)=>CopyTraceSelection(false));
+        menu.Items.Add("Copiar evento completo",null,(s,e)=>CopyTraceSelection(true));
+        menu.Items.Add("Selecionar todos",null,(s,e)=>grid.SelectAll());
+        grid.ContextMenuStrip=menu;
+        grid.CellMouseDown+=(s,e)=>{if(e.Button==MouseButtons.Right&&e.RowIndex>=0){if(!grid.Rows[e.RowIndex].Selected){grid.ClearSelection();grid.CurrentCell=grid.Rows[e.RowIndex].Cells[0];grid.Rows[e.RowIndex].Selected=true;}}};
+        grid.KeyDown+=(s,e)=>{
+            if(e.Control&&e.KeyCode==Keys.C){CopyTraceSelection(false);e.Handled=true;e.SuppressKeyPress=true;}
+            if(e.Control&&e.KeyCode==Keys.A){grid.SelectAll();e.Handled=true;e.SuppressKeyPress=true;}
+        };
+        copySelection.Click+=(s,e)=>CopyTraceSelection(false);copyEvent.Click+=(s,e)=>CopyTraceSelection(true);
         split.Panel1.Controls.Add(grid);
         output=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,WordWrap=true,ScrollBars=ScrollBars.Vertical,Font=new Font("Consolas",9),Text="Selecione um evento para ver os detalhes."};
         var detailPanel=new Panel{Dock=DockStyle.Fill};detailPanel.Controls.Add(output);detailPanel.Controls.Add(new Label{Text="Detalhes do evento",Dock=DockStyle.Top,Height=22,Font=new Font("Segoe UI",9,FontStyle.Bold)});split.Panel2.Controls.Add(detailPanel);layout.Controls.Add(split,0,3);
         Shown+=(s,e)=>{if(split.Height>200)split.SplitterDistance=(int)(split.Height*0.58);};
-        grid.SelectionChanged+=(s,e)=>{if(grid.CurrentRow!=null&&grid.CurrentRow.Tag is TraceDisplayEvent){var item=(TraceDisplayEvent)grid.CurrentRow.Tag;output.Text=(String.IsNullOrEmpty(item.Fields)?"":"Campos no SET"+Environment.NewLine+item.Fields+Environment.NewLine+Environment.NewLine)+item.Raw;}};
-        writesOnly.CheckedChanged+=(s,e)=>RebuildGrid();search.TextChanged+=(s,e)=>RebuildGrid();
+        grid.SelectionChanged+=(s,e)=>{if(!updatingGrid)DisplayCurrentEvent();};
+        writesOnly.CheckedChanged+=(s,e)=>RebuildGrid();search.TextChanged+=(s,e)=>RebuildGrid();pauseView.CheckedChanged+=(s,e)=>{if(!pauseView.Checked)RebuildGrid();};
         status=new Label{Text="Pronto para iniciar o rastreamento.",AutoSize=true,Padding=new Padding(0,6,0,0)};layout.Controls.Add(status,0,4);
         start.Click+=(s,e)=>StartTrace();stop.Click+=async (s,e)=>await StopTrace();save.Click+=(s,e)=>SaveLog();clear.Click+=(s,e)=>ClearLogs();
         refresh=new System.Windows.Forms.Timer{Interval=250};refresh.Tick+=(s,e)=>FlushDisplay();refresh.Start();
@@ -652,6 +682,18 @@ internal sealed class DatabaseTraceForm : Form {
         }
         return pattern.ToString();
     }
+    internal static string WriteFilter() {
+        var words=new List<string>();
+        foreach(string word in new string[]{"UPDATE","INSERT","DELETE","MERGE","CSQL_TRACE_TEST"}) {
+            var pattern=new StringBuilder();
+            foreach(char c in word) {
+                if(Char.IsLetter(c))pattern.Append('[').Append(Char.ToUpperInvariant(c)).Append(Char.ToLowerInvariant(c)).Append(']');
+                else pattern.Append(c);
+            }
+            words.Add(pattern.ToString());
+        }
+        return "(%)("+String.Join("|",words.ToArray())+")(%)";
+    }
     string ConnectionArgs() {return " -service "+Arg(service)+" -user SYSDBA -fetch_password "+Arg(passwordPath);}
     void StartTrace() {
         try {
@@ -662,9 +704,10 @@ internal sealed class DatabaseTraceForm : Form {
             configPath=Path.Combine(folder,"trace.conf");passwordPath=Path.Combine(folder,"password.tmp");logPath=Path.Combine(folder,"capture.log");
             File.WriteAllText(passwordPath,password,Encoding.Default);
             string sectionName=DatabasePattern(name);
-            string config="<database>\n enabled false\n</database>\n<database "+sectionName+">\n enabled true\n log_statement_finish true\n log_statement_start false\n log_transactions true\n log_procedure_finish "+(routines.Checked?"true":"false")+"\n log_trigger_finish "+(routines.Checked?"true":"false")+"\n time_threshold 0\n max_sql_length 8192\n max_arg_length 512\n max_arg_count 100\n</database>\n";
+            string config="<database>\n enabled false\n</database>\n<database "+sectionName+">\n enabled true\n log_statement_finish true\n log_statement_start false\n log_transactions false\n log_procedure_finish "+(routines.Checked?"true":"false")+"\n log_trigger_finish "+(routines.Checked?"true":"false")+"\n time_threshold 0\n max_sql_length 8192\n max_arg_length 512\n max_arg_count 100\n</database>\n";
+            if(!routines.Checked)config=config.Replace(" log_statement_start false"," include_filter "+WriteFilter()+"\n log_statement_start false");
             File.WriteAllText(configPath,config,new UTF8Encoding(false));
-            log=new StreamWriter(logPath,false,new UTF8Encoding(true));log.AutoFlush=true;events.Clear();currentEvent.Clear();grid.Rows.Clear();receivedEvents=0;countLabel.Text="0 eventos";output.Text="Selecione um evento para ver os detalhes.";sessionId=0;stopping=false;probeStarted=false;probeSeen=false;probeMessage="";
+            log=new StreamWriter(logPath,false,new UTF8Encoding(true));log.AutoFlush=true;events.Clear();newDisplayEvents.Clear();currentEvent.Clear();grid.Rows.Clear();displayedItem=null;receivedEvents=0;countLabel.Text="0 eventos";output.Text="Selecione um evento para ver os detalhes.";sessionId=0;stopping=false;probeStarted=false;probeSeen=false;probeMessage="";
             var psi=new ProcessStartInfo{FileName=executable,Arguments="-start -name "+Arg("ConsultaSQL-"+Guid.NewGuid().ToString("N"))+" -config "+Arg(configPath)+ConnectionArgs(),WorkingDirectory=Path.GetDirectoryName(executable),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=FirebirdOutputText.Encoding,StandardErrorEncoding=FirebirdOutputText.Encoding};
             psi.EnvironmentVariables.Remove("ISC_USER");psi.EnvironmentVariables.Remove("ISC_PASSWORD");
             trace=new Process{StartInfo=psi,EnableRaisingEvents=true};
@@ -706,7 +749,7 @@ internal sealed class DatabaseTraceForm : Form {
             lastLineAt=DateTime.Now;
         }
         if(currentEvent.Length>0&&DateTime.Now.Subtract(lastLineAt).TotalSeconds>=1){AddDisplayEvent();changed=true;}
-        if(changed)RebuildGrid();
+        if(changed)RefreshNewRows();
         if(sessionId>0&&!stopping&&trace!=null&&!trace.HasExited) {
             string diagnostic;lock(gate)diagnostic=probeMessage;
             if(probeSeen)status.Text="Captura verificada · "+receivedEvents.ToString("N0")+" eventos recebidos";
@@ -716,26 +759,71 @@ internal sealed class DatabaseTraceForm : Form {
         }
     }
     void AddDisplayEvent() {
-        events.Add(TraceDisplayEvent.Parse(currentEvent.ToString()));receivedEvents++;currentEvent.Clear();
+        var item=TraceDisplayEvent.Parse(currentEvent.ToString());events.Add(item);newDisplayEvents.Add(item);receivedEvents++;currentEvent.Clear();
         if(events.Count>2000)events.RemoveRange(0,events.Count-2000);
+    }
+    bool MatchesFilter(TraceDisplayEvent item) {
+        if(writesOnly.Checked&&item.Action!="UPDATE"&&item.Action!="INSERT INTO"&&item.Action!="DELETE FROM"&&item.Action!="MERGE INTO")return false;
+        string term=search.Text.Trim();return term.Length==0||item.Raw.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
+    }
+    void DisplayCurrentEvent() {
+        var item=grid.CurrentRow==null?null:grid.CurrentRow.Tag as TraceDisplayEvent;
+        if(item==null||Object.ReferenceEquals(item,displayedItem))return;
+        displayedItem=item;output.Text=(String.IsNullOrEmpty(item.Fields)?"":"Campos"+Environment.NewLine+item.Fields+Environment.NewLine+Environment.NewLine)+item.Raw;
+    }
+    void RefreshNewRows() {
+        if(pauseView.Checked){newDisplayEvents.Clear();return;}
+        var selected=new HashSet<TraceDisplayEvent>();
+        foreach(DataGridViewRow row in grid.SelectedRows)if(row.Tag is TraceDisplayEvent)selected.Add((TraceDisplayEvent)row.Tag);
+        var current=grid.CurrentRow==null?null:grid.CurrentRow.Tag as TraceDisplayEvent;
+        updatingGrid=true;grid.SuspendLayout();
+        try {
+            foreach(var item in newDisplayEvents) {
+                if(!MatchesFilter(item))continue;
+                grid.Rows.Insert(0,item.Time,item.Action,item.Table,item.FieldSummary(),item.FieldNames.Count==0?"":"Ver tudo");
+                grid.Rows[0].Tag=item;if(item.FieldNames.Count==0)grid.Rows[0].Cells[4]=new DataGridViewTextBoxCell();
+                if(grid.Rows.Count>500)grid.Rows.RemoveAt(grid.Rows.Count-1);
+            }
+            if(current!=null||selected.Count>0) {
+                grid.ClearSelection();
+                if(grid.CurrentRow==null||!Object.ReferenceEquals(grid.CurrentRow.Tag,current))
+                    foreach(DataGridViewRow row in grid.Rows)if(row.Tag is TraceDisplayEvent&&Object.ReferenceEquals(row.Tag,current)){grid.CurrentCell=row.Cells[0];break;}
+                grid.ClearSelection();
+                foreach(DataGridViewRow row in grid.Rows)if(row.Tag is TraceDisplayEvent&&selected.Contains((TraceDisplayEvent)row.Tag))row.Selected=true;
+            }
+            countLabel.Text=grid.Rows.Count.ToString("N0")+" visíveis · "+events.Count.ToString("N0")+" recentes";
+        } finally {newDisplayEvents.Clear();grid.ResumeLayout();updatingGrid=false;DisplayCurrentEvent();}
+    }
+    void CopyTraceSelection(bool fullEvent) {
+        var rows=new List<DataGridViewRow>();
+        foreach(DataGridViewRow row in grid.SelectedRows)if(row.Tag is TraceDisplayEvent)rows.Add(row);
+        if(rows.Count==0&&grid.CurrentRow!=null&&grid.CurrentRow.Tag is TraceDisplayEvent)rows.Add(grid.CurrentRow);
+        rows.Sort((a,b)=>a.Index.CompareTo(b.Index));
+        if(rows.Count==0){status.Text="Selecione um evento para copiar.";return;}
+        var text=new StringBuilder();
+        foreach(var row in rows) {
+            var item=(TraceDisplayEvent)row.Tag;
+            if(fullEvent){text.AppendLine(item.Raw);text.AppendLine();}
+            else text.AppendLine(item.Time+"\t"+item.Action+"\t"+item.Table+"\t"+item.Fields);
+        }
+        status.Text=ClipboardCopyHelper.TrySetText(text.ToString().TrimEnd())?"Seleção copiada.":"Não foi possível copiar. Tente novamente.";
     }
     void RebuildGrid() {
         if(grid==null)return;
         TraceDisplayEvent selected=grid.CurrentRow==null?null:grid.CurrentRow.Tag as TraceDisplayEvent;
-        grid.SuspendLayout();
+        updatingGrid=true;grid.SuspendLayout();
         try {
-            grid.Rows.Clear();string term=search.Text.Trim();
+            grid.Rows.Clear();
             for(int i=events.Count-1;i>=0;i--) {
                 TraceDisplayEvent item=events[i];
-                if(writesOnly.Checked&&item.Action=="Evento")continue;
-                if(term.Length>0&&item.Raw.IndexOf(term,StringComparison.OrdinalIgnoreCase)<0)continue;
+                if(!MatchesFilter(item))continue;
                 if(grid.Rows.Count>=500)break;
-                int row=grid.Rows.Add(item.Time,item.Action,item.Table,String.IsNullOrEmpty(item.Fields)?"":"Ver tudo",item.Sql);grid.Rows[row].Tag=item;
-                if(String.IsNullOrEmpty(item.Fields))grid.Rows[row].Cells[3]=new DataGridViewTextBoxCell();
+                int row=grid.Rows.Add(item.Time,item.Action,item.Table,item.FieldSummary(),item.FieldNames.Count==0?"":"Ver tudo");grid.Rows[row].Tag=item;
+                if(item.FieldNames.Count==0)grid.Rows[row].Cells[4]=new DataGridViewTextBoxCell();
                 if(item==selected)grid.CurrentCell=grid.Rows[row].Cells[0];
             }
             countLabel.Text=grid.Rows.Count.ToString("N0")+" visíveis · "+events.Count.ToString("N0")+" recentes";
-        } finally {grid.ResumeLayout();}
+        } finally {grid.ResumeLayout();updatingGrid=false;DisplayCurrentEvent();}
     }
     async Task StopTrace() {
         if(stopping)return;stopping=true;stop.Enabled=false;status.Text="Encerrando captura...";
@@ -754,7 +842,7 @@ internal sealed class DatabaseTraceForm : Form {
         stopping=false;TraceEnded();if(!String.IsNullOrWhiteSpace(error))status.Text=error;
     }
     void TraceEnded() {
-        FlushDisplay();if(currentEvent.Length>0){AddDisplayEvent();RebuildGrid();}start.Enabled=true;stop.Enabled=false;save.Enabled=File.Exists(logPath??"");routines.Enabled=true;
+        FlushDisplay();if(currentEvent.Length>0){AddDisplayEvent();RefreshNewRows();}start.Enabled=true;stop.Enabled=false;save.Enabled=File.Exists(logPath??"");routines.Enabled=true;
         if(!stopping)status.Text="Captura encerrada. Consulte o log para verificar mensagens do Firebird.";
     }
     void SaveLog() {
@@ -764,10 +852,10 @@ internal sealed class DatabaseTraceForm : Form {
         }
     }
     void ShowFields(TraceDisplayEvent item) {
-        using(var form=new Form{Text="Campos no SET · "+item.Table,Width=590,Height=530,MinimumSize=new Size(420,320),StartPosition=FormStartPosition.CenterParent,Icon=Icon}) {
+        using(var form=new Form{Text="Campos · "+item.Table,Width=590,Height=530,MinimumSize=new Size(420,320),StartPosition=FormStartPosition.CenterParent,Icon=Icon}) {
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(12)};
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));form.Controls.Add(layout);
-            layout.Controls.Add(new Label{Text="UPDATE · "+item.Table+" · "+item.FieldNames.Count.ToString()+" campo(s)\nDigite abaixo para buscar um campo.",AutoSize=true,Font=new Font("Segoe UI",11,FontStyle.Bold),Padding=new Padding(0,0,0,8)},0,0);
+            layout.Controls.Add(new Label{Text=item.Action+" · "+item.Table+" · "+item.FieldNames.Count.ToString()+" campo(s)\nDigite abaixo para buscar um campo.",AutoSize=true,Font=new Font("Segoe UI",11,FontStyle.Bold),Padding=new Padding(0,0,0,8)},0,0);
             var filter=new TextBox{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,8)};layout.Controls.Add(filter,0,1);
             var list=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,MultiSelect=true,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill};
             list.Columns.Add("Order","Nº");list.Columns.Add("Field","Campo");list.Columns[0].FillWeight=15;list.Columns[1].FillWeight=85;layout.Controls.Add(list,0,2);
@@ -797,7 +885,7 @@ internal sealed class DatabaseTraceForm : Form {
                 if(log!=null){log.Flush();log.BaseStream.SetLength(0);log.BaseStream.Position=0;}
                 pending.Clear();
             }
-            currentEvent.Clear();events.Clear();grid.Rows.Clear();receivedEvents=0;
+            currentEvent.Clear();events.Clear();newDisplayEvents.Clear();grid.Rows.Clear();displayedItem=null;receivedEvents=0;
             countLabel.Text="0 eventos";output.Text="Selecione um evento para ver os detalhes.";
             if(trace==null||trace.HasExited){save.Enabled=false;clear.Enabled=false;}
             status.Text="Logs limpos.";
