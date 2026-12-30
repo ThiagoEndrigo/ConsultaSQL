@@ -20,14 +20,14 @@ if ($legacy.Success) {
         $source = [regex]::Replace($source,$pattern,($attribute + '("' + $InternalVersion + '.0")'))
     }
     $source = [regex]::Replace($source,'AssemblyInformationalVersion\("[^"]*"\)',('AssemblyInformationalVersion("v' + $InternalVersion + '")'))
-    $description = 'AssemblyDescription("v' + $Version + ' * build ' + $stamp + '")'
+    $description = 'AssemblyDescription("v' + $Version + ' ' + [char]0x2022 + ' build ' + $stamp + '")'
     if ([regex]::IsMatch($source,'AssemblyDescription\("[^"]*"\)')) {
         $source = [regex]::Replace($source,'AssemblyDescription\("[^"]*"\)',$description)
     } else {
         $source = [regex]::Replace($source,'(AssemblyInformationalVersion\("[^"]*"\)\])',('$1' + [Environment]::NewLine + '[assembly: System.Reflection.' + $description + ']'))
     }
     [IO.File]::WriteAllText($path,$source,(New-Object Text.UTF8Encoding($true)))
-    Write-Output "v$Version * build $stamp (interno v$InternalVersion)"
+    Write-Output "v$Version $([char]0x2022) build $stamp (interno v$InternalVersion)"
     Write-Output "Tag para publicação autorizada: v$InternalVersion"
     return
 }
