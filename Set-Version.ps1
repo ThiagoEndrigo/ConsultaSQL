@@ -1,5 +1,9 @@
 ﻿param([string]$Version, [string]$InternalVersion)
 $ErrorActionPreference = 'Stop'
+function Get-RecifeBuildStamp {
+    # Recife uses UTC-03:00.
+    return [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(-3)).ToString('yyyyMMdd-HHmm',[Globalization.CultureInfo]::InvariantCulture)
+}
 $path = Join-Path $PSScriptRoot 'ConsultaSQL.cs'
 $source = [IO.File]::ReadAllText($path)
 $legacy = [regex]::Match($source,'AssemblyInformationalVersion\("v(0\.2\.(\d+))"\)')
@@ -14,7 +18,7 @@ if ($legacy.Success) {
         if ($displayMatch.Success) { $Version = $displayMatch.Groups[1].Value } else { $Version = '0.0.2' }
     }
     if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use uma versão visual como 0.0.2.' }
-    $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmm',[Globalization.CultureInfo]::InvariantCulture)
+    $stamp = Get-RecifeBuildStamp
     foreach ($attribute in @('AssemblyVersion','AssemblyFileVersion')) {
         $pattern = '\b' + $attribute + '\("[^"]*"\)'
         $source = [regex]::Replace($source,$pattern,($attribute + '("' + $InternalVersion + '.0")'))
@@ -41,8 +45,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use uma versão como 0.0.1.' }
 $parts = $Version.Split('.') | ForEach-Object { [int]$_ }
 if (@($parts | Where-Object { $_ -gt 65534 }).Count -gt 0) { throw 'Componente de versão fora do intervalo.' }
-$now = [DateTime]::UtcNow
-$stamp = $now.ToString('yyyyMMdd-HHmm',[Globalization.CultureInfo]::InvariantCulture)
+$stamp = Get-RecifeBuildStamp
 if ($Version -eq $match.Groups[1].Value -and $source.Contains("build $stamp")) {
     throw 'Já existe um build desta versão neste minuto. Aguarde o próximo minuto.'
 }

@@ -16,10 +16,10 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyProduct("Consulta SQL Firebird")]
 // Update identity uses the internal version. The UI uses AssemblyDescription.
 // Follow AGENTS.md and Set-Version.ps1 when preparing releases.
-[assembly: System.Reflection.AssemblyVersion("0.2.102.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.102.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.102")]
-[assembly: System.Reflection.AssemblyDescription("v0.0.3 • build 20261230-2037")]
+[assembly: System.Reflection.AssemblyVersion("0.2.103.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.103.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.103")]
+[assembly: System.Reflection.AssemblyDescription("v0.0.3 • build 20261230-1739")]
 
 internal static class GeneratedFileUX {
     public static void ShowSqlSaved(IWin32Window owner,string filePath) {
