@@ -14,9 +14,9 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Consulta SQL Firebird")]
 [assembly: System.Reflection.AssemblyProduct("Consulta SQL Firebird")]
-[assembly: System.Reflection.AssemblyVersion("0.2.89.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.89.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.89")]
+[assembly: System.Reflection.AssemblyVersion("0.2.90.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.90.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.90")]
 
 internal static class GeneratedFileUX {
     public static void AskOpenFolder(IWin32Window owner,string filePath,string title) {
@@ -108,6 +108,11 @@ internal static class Program {
     }
     [STAThread] static void Main(string[] args) {
         Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+        if(args!=null&&Array.IndexOf(args,"--self-test")==0) {
+            try { DataImportEngine.SelfTest(); using(var testForm=new DataImportForm("","test")) { if(testForm.Icon==null)throw new InvalidOperationException("Ícone ausente."); } }
+            catch { Environment.ExitCode=1; }
+            return;
+        }
         string backup=null,database=null;
         if(args!=null)foreach(string arg in args){if(String.IsNullOrWhiteSpace(arg))continue;string extension=Path.GetExtension(arg);if(String.Equals(extension,".fbk",StringComparison.OrdinalIgnoreCase))backup=arg;else if(String.Equals(extension,".fdb",StringComparison.OrdinalIgnoreCase))database=arg;}
         MainForm form=new MainForm(backup,database);
@@ -344,560 +349,6 @@ internal sealed class SelectionCopyTextBox : TextBox {
 internal sealed class MonitorFieldChange { public string Key,Field,Before,After; public MonitorFieldChange(string key,string field,string before,string after){Key=key;Field=field;Before=before;After=after;} }
 internal sealed class MonitorNewRecord { public string Key,Summary,Details; public MonitorNewRecord(string key,string summary,string details){Key=key;Summary=summary;Details=details;} }
 
-internal sealed class DatabaseTableSnapshot {
-    public string Name;
-    public List<string> Keys=new List<string>();
-    public DataTable Data;
-    public string Fingerprint;
-    public string Schema;
-    public List<string> Fields=new List<string>();
-}
-internal static class WholeDatabaseReader {
-    internal static bool IsConnectionReadFailure(Exception error) {
-        for(Exception current=error;current!=null;current=current.InnerException)
-            if(current is IOException||current.Message.IndexOf("Error reading data from the connection",StringComparison.OrdinalIgnoreCase)>=0)return true;
-        return false;
-    }
-    static DataTable ReadIsqlQuery(string sql,string exe,string database,string password,CancellationToken token) {
-        token.ThrowIfCancellationRequested();string diagnostic;
-        DataTable data=MainForm.RunSelectIsql(sql,exe,database,password,null,token,true,out diagnostic);
-        token.ThrowIfCancellationRequested();
-        if(!String.IsNullOrWhiteSpace(diagnostic))throw new InvalidOperationException(diagnostic);
-        return data;
-    }
-    public static List<DatabaseTableSnapshot> ReadIsql(string exe,string database,string password,CancellationToken token,Action<string> progress=null) {
-        var tables=new List<DatabaseTableSnapshot>();
-        var byName=new Dictionary<string,DatabaseTableSnapshot>(StringComparer.Ordinal);
-        DataTable names=ReadIsqlQuery("SELECT TRIM(RDB$RELATION_NAME) AS TNAME FROM RDB$RELATIONS WHERE COALESCE(RDB$SYSTEM_FLAG,0)=0 AND RDB$VIEW_BLR IS NULL ORDER BY RDB$RELATION_NAME",exe,database,password,token);
-        foreach(DataRow row in names.Rows){var table=new DatabaseTableSnapshot{Name=Convert.ToString(row["TNAME"]).Trim()};tables.Add(table);byName.Add(table.Name,table);}
-        DataTable fields=ReadIsqlQuery("SELECT TRIM(RF.RDB$RELATION_NAME) AS TNAME, TRIM(RF.RDB$FIELD_NAME) AS FNAME, TRIM(RF.RDB$FIELD_SOURCE) AS FSOURCE FROM RDB$RELATION_FIELDS RF JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME=RF.RDB$FIELD_SOURCE WHERE F.RDB$FIELD_TYPE<>261 ORDER BY RF.RDB$RELATION_NAME,RF.RDB$FIELD_POSITION",exe,database,password,token);
-        foreach(DataRow row in fields.Rows){DatabaseTableSnapshot table;if(byName.TryGetValue(Convert.ToString(row["TNAME"]).Trim(),out table)){string field=Convert.ToString(row["FNAME"]).Trim();table.Fields.Add(field);table.Schema+=field+":"+Convert.ToString(row["FSOURCE"]).Trim()+"|";}}
-        DataTable keys=ReadIsqlQuery("SELECT TRIM(C.RDB$RELATION_NAME) AS TNAME, TRIM(S.RDB$FIELD_NAME) AS FNAME FROM RDB$RELATION_CONSTRAINTS C JOIN RDB$INDEX_SEGMENTS S ON S.RDB$INDEX_NAME=C.RDB$INDEX_NAME WHERE C.RDB$CONSTRAINT_TYPE='PRIMARY KEY' ORDER BY C.RDB$RELATION_NAME,S.RDB$FIELD_POSITION",exe,database,password,token);
-        foreach(DataRow row in keys.Rows){DatabaseTableSnapshot table;if(byName.TryGetValue(Convert.ToString(row["TNAME"]).Trim(),out table))table.Keys.Add(Convert.ToString(row["FNAME"]).Trim());}
-        foreach(var table in tables) {
-            token.ThrowIfCancellationRequested();table.Data=new DataTable();
-            foreach(string field in table.Fields)table.Data.Columns.Add(field,typeof(string));
-        }
-        const int batchSize=40;
-        for(int start=0;start<tables.Count;start+=batchSize) {
-            token.ThrowIfCancellationRequested();int end=Math.Min(start+batchSize,tables.Count);
-            if(progress!=null)progress("isql · lote "+(start/batchSize+1).ToString()+"/"+((tables.Count+batchSize-1)/batchSize).ToString());
-            var script=new StringBuilder();
-            for(int index=start;index<end;index++) {
-                var table=tables[index];if(table.Fields.Count==0)continue;
-                script.Append("SELECT CAST(").Append(index.ToString()).Append(" AS VARCHAR(12)) AS CS_TABLE");
-                for(int i=0;i<table.Fields.Count;i++)script.Append(",\n\"").Append(table.Fields[i].Replace("\"","\"\"")).Append("\" AS CSF").Append(i.ToString("D4"));
-                script.Append("\nFROM \"").Append(table.Name.Replace("\"","\"\"")).AppendLine("\";");
-            }
-            if(script.Length==0)continue;
-            string diagnostic;
-            MainForm.RunSelectIsql(script.ToString(),exe,database,password,delegate(DataTable unused,List<Dictionary<string,string>> rows) {
-                foreach(var source in rows) {
-                    token.ThrowIfCancellationRequested();
-                    int index;if(!source.ContainsKey("CS_TABLE")||!Int32.TryParse(source["CS_TABLE"].Trim(),out index)||index<start||index>=end)throw new InvalidOperationException("Resposta inesperada do isql no lote.");
-                    var table=tables[index];DataRow target=table.Data.NewRow();
-                    for(int i=0;i<table.Fields.Count;i++){string value=source["CSF"+i.ToString("D4")];target[i]=String.Equals(value.Trim(),"<null>",StringComparison.OrdinalIgnoreCase)?(object)DBNull.Value:value;}
-                    table.Data.Rows.Add(target);
-                }
-                return true;
-            },token,true,out diagnostic);
-            token.ThrowIfCancellationRequested();
-            if(!String.IsNullOrWhiteSpace(diagnostic))throw new InvalidOperationException("Falha no lote de tabelas "+(start+1).ToString()+" a "+end.ToString()+"."+Environment.NewLine+diagnostic);
-        }
-        return tables;
-    }
-    static CancellationTokenRegistration RegisterCommandCancellation(System.Data.Common.DbCommand command,CancellationToken token) {
-        return token.Register(delegate {
-            ThreadPool.QueueUserWorkItem(delegate { try { command.Cancel(); } catch {} });
-        });
-    }
-    static string Fingerprint(System.Data.Common.DbConnection connection,System.Data.Common.DbTransaction transaction,DatabaseTableSnapshot table,CancellationToken token) {
-        string keys=String.Join(", ",table.Keys.ConvertAll(delegate(string k){return "\""+k.Replace("\"","\"\"")+"\"";}).ToArray());
-        using(var command=connection.CreateCommand()) {
-            command.Transaction=transaction;
-            command.CommandText="SELECT "+keys+", RDB$RECORD_VERSION FROM \""+table.Name.Replace("\"","\"\"")+"\" ORDER BY "+keys;
-            using(var cancellation=RegisterCommandCancellation(command,token))
-            using(var hash=System.Security.Cryptography.SHA256.Create())
-            using(var stream=new System.Security.Cryptography.CryptoStream(Stream.Null,hash,System.Security.Cryptography.CryptoStreamMode.Write))
-            using(var writer=new BinaryWriter(stream)) {
-                writer.Write(keys);writer.Write(table.Schema??"");
-                using(var reader=command.ExecuteReader())while(reader.Read()) {
-                    token.ThrowIfCancellationRequested();
-                    for(int i=0;i<reader.FieldCount;i++)writer.Write(reader.IsDBNull(i)?"":FormatValue(reader.GetValue(i)));
-                }
-                writer.Flush();stream.FlushFinalBlock();return Convert.ToBase64String(hash.Hash);
-            }
-        }
-    }
-    public static List<DatabaseTableSnapshot> Read(string database,string password,CancellationToken token,Dictionary<string,string> previous,Action<string> progress=null) {
-        token.ThrowIfCancellationRequested();
-        string dll=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"FirebirdSql.Data.FirebirdClient.dll");
-        if(!File.Exists(dll))throw new InvalidOperationException("A biblioteca FirebirdSql.Data.FirebirdClient.dll deve estar na pasta do ConsultaSQL.");
-        var assembly=System.Reflection.Assembly.LoadFrom(dll);
-        Type type=assembly.GetType("FirebirdSql.Data.FirebirdClient.FbConnection",true);
-        var settings=new System.Data.Common.DbConnectionStringBuilder();
-        settings["Database"]=database;settings["User"]="SYSDBA";settings["Password"]=password;settings["Charset"]="UTF8";
-        using(var connection=(System.Data.Common.DbConnection)Activator.CreateInstance(type)) {
-            connection.ConnectionString=settings.ConnectionString;connection.Open();token.ThrowIfCancellationRequested();
-            using(var transaction=connection.BeginTransaction()) {
-                var tables=new List<DatabaseTableSnapshot>();
-                using(var command=connection.CreateCommand()) {
-                    command.Transaction=transaction;
-                    command.CommandText="SELECT TRIM(RDB$RELATION_NAME) FROM RDB$RELATIONS WHERE COALESCE(RDB$SYSTEM_FLAG,0)=0 AND RDB$VIEW_BLR IS NULL ORDER BY RDB$RELATION_NAME";
-                    using(var cancellation=RegisterCommandCancellation(command,token))
-                    using(var reader=command.ExecuteReader())while(reader.Read()){token.ThrowIfCancellationRequested();tables.Add(new DatabaseTableSnapshot{Name=reader.GetString(0).Trim()});}
-                }
-                var byName=new Dictionary<string,DatabaseTableSnapshot>(StringComparer.Ordinal);
-                foreach(var table in tables)byName.Add(table.Name,table);
-                using(var command=connection.CreateCommand()) {
-                    command.Transaction=transaction;
-                    command.CommandText="SELECT TRIM(RF.RDB$RELATION_NAME), TRIM(RF.RDB$FIELD_NAME), TRIM(RF.RDB$FIELD_SOURCE), F.RDB$FIELD_TYPE FROM RDB$RELATION_FIELDS RF JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME=RF.RDB$FIELD_SOURCE ORDER BY RF.RDB$RELATION_NAME,RF.RDB$FIELD_POSITION";
-                    using(var cancellation=RegisterCommandCancellation(command,token))
-                    using(var reader=command.ExecuteReader())while(reader.Read()) {
-                        token.ThrowIfCancellationRequested();DatabaseTableSnapshot table;
-                        if(byName.TryGetValue(reader.GetString(0).Trim(),out table)&&Convert.ToInt32(reader.GetValue(3))!=261) {
-                            string field=reader.GetString(1).Trim();table.Fields.Add(field);
-                            table.Schema+=field+":"+reader.GetString(2).Trim()+"|";
-                        }
-                    }
-                }
-                using(var command=connection.CreateCommand()) {
-                    command.Transaction=transaction;
-                    command.CommandText="SELECT TRIM(C.RDB$RELATION_NAME), TRIM(S.RDB$FIELD_NAME) FROM RDB$RELATION_CONSTRAINTS C JOIN RDB$INDEX_SEGMENTS S ON S.RDB$INDEX_NAME=C.RDB$INDEX_NAME WHERE C.RDB$CONSTRAINT_TYPE='PRIMARY KEY' ORDER BY C.RDB$RELATION_NAME,S.RDB$FIELD_POSITION";
-                    using(var cancellation=RegisterCommandCancellation(command,token))
-                    using(var reader=command.ExecuteReader())while(reader.Read()){token.ThrowIfCancellationRequested();DatabaseTableSnapshot table;if(byName.TryGetValue(reader.GetString(0).Trim(),out table))table.Keys.Add(reader.GetString(1).Trim());}
-                }
-                bool versionSupported=true;
-                int index=0;
-                foreach(var table in tables) {
-                    if(progress!=null)progress("Driver · "+(++index).ToString()+"/"+tables.Count.ToString()+" · "+table.Name);
-                    token.ThrowIfCancellationRequested();
-                    try {
-                        if(table.Fields.Count==0){table.Data=new DataTable();continue;}
-                        string oldFingerprint;bool known=previous.TryGetValue(table.Name,out oldFingerprint);
-                        if(versionSupported&&table.Keys.Count>0&&(!known||oldFingerprint!=null)) {
-                            try {table.Fingerprint=Fingerprint(connection,transaction,table,token);}
-                            catch(System.Data.Common.DbException ex) {
-                                token.ThrowIfCancellationRequested();
-                                if(ex.Message.IndexOf("RDB$RECORD_VERSION",StringComparison.OrdinalIgnoreCase)<0)throw;
-                                versionSupported=false;
-                            }
-                            if(table.Fingerprint!=null&&known&&table.Fingerprint==oldFingerprint)continue;
-                        }
-                        using(var command=connection.CreateCommand()) {
-                            command.Transaction=transaction;
-                            string fields=String.Join(", ",table.Fields.ConvertAll(delegate(string field){return "\""+field.Replace("\"","\"\"")+"\"";}).ToArray());
-                            command.CommandText="SELECT "+fields+" FROM \""+table.Name.Replace("\"","\"\"")+"\"";
-                            using(var cancellation=RegisterCommandCancellation(command,token))
-                            using(var reader=command.ExecuteReader()) {
-                                var data=new DataTable();
-                                for(int i=0;i<reader.FieldCount;i++)data.Columns.Add(reader.GetName(i),typeof(string));
-                                while(reader.Read()) {
-                                    token.ThrowIfCancellationRequested();
-                                    DataRow row=data.NewRow();
-                                    for(int i=0;i<reader.FieldCount;i++)if(!reader.IsDBNull(i))row[i]=FormatValue(reader.GetValue(i));
-                                    data.Rows.Add(row);
-                                }
-                                table.Data=data;
-                            }
-                        }
-                    } catch(Exception ex){token.ThrowIfCancellationRequested();throw new InvalidOperationException("Falha ao ler a tabela "+table.Name+". Nenhuma comparação deste ciclo foi aplicada.",ex);}
-                }
-                token.ThrowIfCancellationRequested();transaction.Commit();return tables;
-            }
-        }
-    }
-    internal static string FormatValue(object value) {
-        byte[] bytes=value as byte[];
-        if(bytes!=null){using(var hash=System.Security.Cryptography.SHA256.Create())return "[BLOB/binário SHA-256: "+BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-","")+"]";}
-        if(value is DateTime)return ((DateTime)value).ToString("O",System.Globalization.CultureInfo.InvariantCulture);
-        return Convert.ToString(value,System.Globalization.CultureInfo.InvariantCulture);
-    }
-}
-
-internal sealed class TraceDisplayEvent {
-    public string Time,Action,Table,Sql,Raw,Fields="";
-    public List<string> FieldNames=new List<string>();
-    public static string UpdateFields(string sql) {
-        return String.Join(", ",UpdateFieldNames(sql).ToArray());
-    }
-    public static List<string> UpdateFieldNames(string sql) {
-        var fields=new List<string>();
-        if(String.IsNullOrWhiteSpace(sql))return fields;
-        int set=-1,begin=-1,depth=0;char quote='\0';var parts=new List<string>();
-        for(int i=0;i<sql.Length;i++) {
-            char c=sql[i];
-            if(quote!='\0'){if(c==quote){if(i+1<sql.Length&&sql[i+1]==quote)i++;else quote='\0';}continue;}
-            if(c=='\''||c=='"'){quote=c;continue;}
-            if(c=='('){depth++;continue;}if(c==')'){depth=Math.Max(0,depth-1);continue;}
-            if(depth!=0)continue;
-            bool boundary=i==0||!(Char.IsLetterOrDigit(sql[i-1])||sql[i-1]=='_'||sql[i-1]=='$');
-            if(set<0&&boundary&&WordAt(sql,i,"SET")){set=i;begin=i+3;i+=2;continue;}
-            if(set>=0&&boundary&&(WordAt(sql,i,"WHERE")||WordAt(sql,i,"RETURNING"))){parts.Add(sql.Substring(begin,i-begin));begin=-1;break;}
-            if(set>=0&&c==','){parts.Add(sql.Substring(begin,i-begin));begin=i+1;}
-        }
-        if(set<0)return fields;
-        if(begin>=0)parts.Add(sql.Substring(begin));
-        foreach(string part in parts) {
-            Match m=Regex.Match(part,@"^\s*(?:(?:""(?:""""|[^""])+""|[A-Z_][A-Z0-9_$]*)\s*\.\s*)?(?<field>""(?:""""|[^""])+""|[A-Z_][A-Z0-9_$]*)\s*=",RegexOptions.IgnoreCase);
-            if(m.Success)fields.Add(m.Groups["field"].Value.Trim('"').Replace("\"\"","\""));
-        }
-        return fields;
-    }
-    static bool WordAt(string text,int index,string word) {
-        int end=index+word.Length;
-        return end<=text.Length&&String.Compare(text,index,word,0,word.Length,StringComparison.OrdinalIgnoreCase)==0&&(end==text.Length||!(Char.IsLetterOrDigit(text[end])||text[end]=='_'||text[end]=='$'));
-    }
-    static List<string> InsertFields(string remainder,int offset) {
-        var fields=new List<string>();
-        Match list=Regex.Match(remainder.Substring(offset),@"^\s*\((?<fields>[^)]*)\)");
-        if(!list.Success)return fields;
-        foreach(Match field in Regex.Matches(list.Groups["fields"].Value, @"""(?:""""|[^""])+""|[A-Z_][A-Z0-9_$]*",RegexOptions.IgnoreCase))
-            fields.Add(field.Value.Trim('"').Replace("\"\"","\""));
-        return fields;
-    }
-    public string FieldSummary() {
-        if(FieldNames.Count==0)return "—";
-        if(FieldNames.Count<=2)return String.Join(", ",FieldNames.ToArray());
-        return FieldNames[0]+", "+FieldNames[1]+" (+"+(FieldNames.Count-2).ToString()+")";
-    }
-    public static bool IsHeader(string line) {return Regex.IsMatch(line??"",@"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}");}
-    public static TraceDisplayEvent Parse(string raw) {
-        Match sql=Regex.Match(raw,@"(?im)^\s*(?<sql>(?<action>INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO|EXECUTE\s+PROCEDURE)\s+(?<table>""(?:""""|[^""])+""|[A-Z_][A-Z0-9_$]*))");
-        string first=(raw??"").Split('\n')[0].Trim();
-        string time=first.Length>=19?first.Substring(11,8):"";
-        if(!sql.Success&&raw.IndexOf("EXECUTE_PROCEDURE_FINISH",StringComparison.OrdinalIgnoreCase)>=0) {
-            Match procedure=Regex.Match(raw,@"(?im)^\s*Procedure\s+([^:\r\n]+):");
-            if(procedure.Success)return new TraceDisplayEvent{Time=time,Action="Procedure",Table=procedure.Groups[1].Value.Trim(),Sql=procedure.Value.Trim(),Raw=raw};
-        }
-        if(!sql.Success&&raw.IndexOf("EXECUTE_TRIGGER_FINISH",StringComparison.OrdinalIgnoreCase)>=0) {
-            Match trigger=Regex.Match(raw,@"(?im)^\s*(?<trigger>[^\s]+)\s+FOR\s+(?<table>[^\s]+)");
-            if(trigger.Success)return new TraceDisplayEvent{Time=time,Action="Trigger",Table=trigger.Groups["table"].Value,Sql=trigger.Groups["trigger"].Value,Raw=raw};
-        }
-        if(!sql.Success)return new TraceDisplayEvent{Time=time,Action="Evento",Table="",Sql="",Raw=raw};
-        string remainder=raw.Substring(sql.Groups["sql"].Index);
-        string preview=remainder.Split('\n')[0].Trim();
-        string action=sql.Groups["action"].Value.ToUpperInvariant();
-        var names=action=="UPDATE"?UpdateFieldNames(remainder):action=="INSERT INTO"?InsertFields(raw,sql.Groups["sql"].Index+sql.Groups["sql"].Length):new List<string>();
-        return new TraceDisplayEvent{Time=first.Length>=19?first.Substring(11,8):"",Action=action,Table=sql.Groups["table"].Value.Trim('"'),Sql=preview,Raw=raw,FieldNames=names,Fields=String.Join(", ",names.ToArray())};
-    }
-}
-internal sealed class DatabaseTraceForm : Form {
-    readonly string executable,database,password,service;
-    readonly TextBox output;
-    readonly DataGridView grid;
-    readonly TextBox search;
-    readonly CheckBox writesOnly,pauseView;
-    readonly Label countLabel;
-    readonly List<TraceDisplayEvent> events=new List<TraceDisplayEvent>();
-    readonly List<TraceDisplayEvent> newDisplayEvents=new List<TraceDisplayEvent>();
-    TraceDisplayEvent displayedItem;
-    bool updatingGrid;
-    readonly StringBuilder currentEvent=new StringBuilder();
-    DateTime lastLineAt;
-    int receivedEvents;
-    readonly Label status;
-    readonly Button start,stop,save,clear;
-    readonly CheckBox routines;
-    readonly System.Windows.Forms.Timer refresh;
-    readonly object gate=new object();
-    readonly Queue<string> pending=new Queue<string>();
-    Process trace;
-    StreamWriter log;
-    string folder,logPath,configPath,passwordPath;
-    int sessionId;
-    bool stopping;
-    bool probeStarted;
-    volatile bool probeSeen;
-    DateTime probeTime;
-    string probeMessage="";
-    public DatabaseTraceForm(string executable,string database,string password) {
-        this.executable=executable;this.database=database;this.password=password;
-        string target=MainForm.FirebirdConnectionTarget(database);
-        int colon=target.IndexOf(':');service=(colon>0?target.Substring(0,colon):"localhost")+":service_mgr";
-        Text="Rastrear operações do banco";Width=1100;Height=700;MinimumSize=new Size(780,480);StartPosition=FormStartPosition.CenterParent;
-        Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(14)};
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));Controls.Add(layout);
-        var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
-        if(Icon!=null) {
-            var logo=new PictureBox{Image=Icon.ToBitmap(),Size=new Size(32,32),SizeMode=PictureBoxSizeMode.Zoom,Margin=new Padding(0,1,12,1),AccessibleName="ConsultaSQL"};
-            buttons.Controls.Add(logo);FormClosed+=(s,e)=>{if(logo.Image!=null){logo.Image.Dispose();logo.Image=null;}};
-        }
-        start=new Button{Text="▶ Iniciar rastreamento",AutoSize=true,Height=34,BackColor=Color.FromArgb(33,105,153),ForeColor=Color.White,FlatStyle=FlatStyle.Flat};stop=new Button{Text="■ Parar",AutoSize=true,Height=34,Enabled=false};save=new Button{Text="Salvar log...",AutoSize=true,Height=34,Enabled=false};
-        clear=new Button{Text="Limpar logs",AutoSize=true,Height=34,Enabled=false};
-        var copySelection=new Button{Text="Copiar seleção",AutoSize=true,Height=34};
-        var copyEvent=new Button{Text="Copiar evento",AutoSize=true,Height=34};
-        buttons.Controls.Add(start);buttons.Controls.Add(stop);buttons.Controls.Add(save);buttons.Controls.Add(clear);buttons.Controls.Add(copySelection);buttons.Controls.Add(copyEvent);
-        routines=new CheckBox{Text="Incluir procedures e triggers",AutoSize=true,Checked=false,Margin=new Padding(12,8,3,3)};buttons.Controls.Add(routines);layout.Controls.Add(buttons,0,0);
-        layout.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(950,0),Text="Inicie a captura, altere a configuração no sistema e selecione uma gravação para ver o SQL e os parâmetros disponíveis.",Padding=new Padding(0,7,0,8),ForeColor=Color.DimGray},0,1);
-        var filters=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
-        writesOnly=new CheckBox{Text="Mostrar alterações SQL",Checked=true,AutoSize=true,Margin=new Padding(3,6,12,3)};filters.Controls.Add(writesOnly);
-        pauseView=new CheckBox{Text="Pausar lista",AutoSize=true,Margin=new Padding(3,6,12,3)};filters.Controls.Add(pauseView);
-        filters.Controls.Add(new Label{Text="Buscar",AutoSize=true,Margin=new Padding(3,7,5,3)});
-        search=new TextBox{Width=220};filters.Controls.Add(search);
-        countLabel=new Label{Text="0 eventos",AutoSize=true,Margin=new Padding(12,7,3,3),ForeColor=Color.DimGray};filters.Controls.Add(countLabel);layout.Controls.Add(filters,0,2);
-        var split=new SplitContainer{Size=new Size(900,400),Dock=DockStyle.Fill,Orientation=Orientation.Horizontal,SplitterDistance=220,Panel1MinSize=80,Panel2MinSize=80,SplitterWidth=6};
-        grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,MultiSelect=true,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,BackgroundColor=Color.White,AlternatingRowsDefaultCellStyle=new DataGridViewCellStyle{BackColor=Color.FromArgb(241,245,248)}};
-        grid.Columns.Add("Hora","Hora");grid.Columns.Add("Acao","Operação");grid.Columns.Add("Tabela","Tabela / procedure");
-        grid.Columns.Add("Campos","Campos");
-        grid.Columns.Add(new DataGridViewButtonColumn{Name="Detalhes",HeaderText="",UseColumnTextForButtonValue=false,FlatStyle=FlatStyle.Flat});
-        grid.Columns[0].FillWeight=14;grid.Columns[1].FillWeight=18;grid.Columns[2].FillWeight=28;grid.Columns[3].FillWeight=55;grid.Columns[4].FillWeight=16;grid.Columns[4].MinimumWidth=85;
-        grid.CellContentClick+=(s,e)=>{if(e.RowIndex>=0&&e.ColumnIndex==4){var item=grid.Rows[e.RowIndex].Tag as TraceDisplayEvent;if(item!=null&&item.FieldNames.Count>0)ShowFields(item);}};
-        var menu=new ContextMenuStrip();
-        menu.Items.Add("Copiar seleção",null,(s,e)=>CopyTraceSelection(false));
-        menu.Items.Add("Copiar evento completo",null,(s,e)=>CopyTraceSelection(true));
-        menu.Items.Add("Selecionar todos",null,(s,e)=>grid.SelectAll());
-        grid.ContextMenuStrip=menu;
-        grid.CellMouseDown+=(s,e)=>{if(e.Button==MouseButtons.Right&&e.RowIndex>=0){if(!grid.Rows[e.RowIndex].Selected){grid.ClearSelection();grid.CurrentCell=grid.Rows[e.RowIndex].Cells[0];grid.Rows[e.RowIndex].Selected=true;}}};
-        grid.KeyDown+=(s,e)=>{
-            if(e.Control&&e.KeyCode==Keys.C){CopyTraceSelection(false);e.Handled=true;e.SuppressKeyPress=true;}
-            if(e.Control&&e.KeyCode==Keys.A){grid.SelectAll();e.Handled=true;e.SuppressKeyPress=true;}
-        };
-        copySelection.Click+=(s,e)=>CopyTraceSelection(false);copyEvent.Click+=(s,e)=>CopyTraceSelection(true);
-        split.Panel1.Controls.Add(grid);
-        output=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,WordWrap=true,ScrollBars=ScrollBars.Vertical,Font=new Font("Consolas",9),Text="Selecione um evento para ver os detalhes."};
-        var detailPanel=new Panel{Dock=DockStyle.Fill};detailPanel.Controls.Add(output);detailPanel.Controls.Add(new Label{Text="Detalhes do evento",Dock=DockStyle.Top,Height=22,Font=new Font("Segoe UI",9,FontStyle.Bold)});split.Panel2.Controls.Add(detailPanel);layout.Controls.Add(split,0,3);
-        Shown+=(s,e)=>{if(split.Height>200)split.SplitterDistance=(int)(split.Height*0.58);};
-        grid.SelectionChanged+=(s,e)=>{if(!updatingGrid)DisplayCurrentEvent();};
-        writesOnly.CheckedChanged+=(s,e)=>RebuildGrid();search.TextChanged+=(s,e)=>RebuildGrid();pauseView.CheckedChanged+=(s,e)=>{if(!pauseView.Checked)RebuildGrid();};
-        status=new Label{Text="Pronto para iniciar o rastreamento.",AutoSize=true,Padding=new Padding(0,6,0,0)};layout.Controls.Add(status,0,4);
-        start.Click+=(s,e)=>StartTrace();stop.Click+=async (s,e)=>await StopTrace();save.Click+=(s,e)=>SaveLog();clear.Click+=(s,e)=>ClearLogs();
-        refresh=new System.Windows.Forms.Timer{Interval=250};refresh.Tick+=(s,e)=>FlushDisplay();refresh.Start();
-        FormClosing+=async (s,e)=>{
-            if(stopping){e.Cancel=true;return;}
-            if(trace!=null&&!trace.HasExited&&!stopping){e.Cancel=true;await StopTrace();if(!IsDisposed)Close();}
-            else {refresh.Stop();Cleanup();}
-        };
-    }
-    static string Arg(string value) {return "\""+value.Replace("\"","\\\"")+"\"";}
-    internal static string DatabasePattern(string name) {
-        var pattern=new StringBuilder(@"%[\\/]");
-        foreach(char c in name) {
-            if(c>='A'&&c<='Z'||c>='a'&&c<='z')pattern.Append('[').Append(Char.ToUpperInvariant(c)).Append(Char.ToLowerInvariant(c)).Append(']');
-            else if(c=='_')pattern.Append("[_]");
-            else if(c=='-' )pattern.Append("[-]");
-            else if(Char.IsLetterOrDigit(c)||c=='.')pattern.Append(c);
-            else throw new InvalidOperationException("O nome do arquivo contém caracteres não suportados pelo filtro de trace.");
-        }
-        return pattern.ToString();
-    }
-    internal static string WriteFilter() {
-        var words=new List<string>();
-        foreach(string word in new string[]{"UPDATE","INSERT","DELETE","MERGE","CSQL_TRACE_TEST"}) {
-            var pattern=new StringBuilder();
-            foreach(char c in word) {
-                if(Char.IsLetter(c))pattern.Append('[').Append(Char.ToUpperInvariant(c)).Append(Char.ToLowerInvariant(c)).Append(']');
-                else pattern.Append(c);
-            }
-            words.Add(pattern.ToString());
-        }
-        return "(%)("+String.Join("|",words.ToArray())+")(%)";
-    }
-    string ConnectionArgs() {return " -service "+Arg(service)+" -user SYSDBA -fetch_password "+Arg(passwordPath);}
-    void StartTrace() {
-        try {
-            if(!File.Exists(executable))throw new FileNotFoundException("Localize o fbtracemgr.exe do Firebird.");
-            string name=Path.GetFileName(database.Substring(database.LastIndexOf(':')+1));
-            if(String.IsNullOrWhiteSpace(name)||name.IndexOfAny(new char[]{'\r','\n','"','<','>'})>=0)throw new InvalidOperationException("Nome de banco inválido para a configuração de trace.");
-            Cleanup();folder=Path.Combine(Path.GetTempPath(),"ConsultaSQL-Trace-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
-            configPath=Path.Combine(folder,"trace.conf");passwordPath=Path.Combine(folder,"password.tmp");logPath=Path.Combine(folder,"capture.log");
-            File.WriteAllText(passwordPath,password,Encoding.Default);
-            string sectionName=DatabasePattern(name);
-            string config="<database>\n enabled false\n</database>\n<database "+sectionName+">\n enabled true\n log_statement_finish true\n log_statement_start false\n log_transactions false\n log_procedure_finish "+(routines.Checked?"true":"false")+"\n log_trigger_finish "+(routines.Checked?"true":"false")+"\n time_threshold 0\n max_sql_length 8192\n max_arg_length 512\n max_arg_count 100\n</database>\n";
-            if(!routines.Checked)config=config.Replace(" log_statement_start false"," include_filter "+WriteFilter()+"\n log_statement_start false");
-            File.WriteAllText(configPath,config,new UTF8Encoding(false));
-            log=new StreamWriter(logPath,false,new UTF8Encoding(true));log.AutoFlush=true;events.Clear();newDisplayEvents.Clear();currentEvent.Clear();grid.Rows.Clear();displayedItem=null;receivedEvents=0;countLabel.Text="0 eventos";output.Text="Selecione um evento para ver os detalhes.";sessionId=0;stopping=false;probeStarted=false;probeSeen=false;probeMessage="";
-            var psi=new ProcessStartInfo{FileName=executable,Arguments="-start -name "+Arg("ConsultaSQL-"+Guid.NewGuid().ToString("N"))+" -config "+Arg(configPath)+ConnectionArgs(),WorkingDirectory=Path.GetDirectoryName(executable),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=FirebirdOutputText.Encoding,StandardErrorEncoding=FirebirdOutputText.Encoding};
-            psi.EnvironmentVariables.Remove("ISC_USER");psi.EnvironmentVariables.Remove("ISC_PASSWORD");
-            trace=new Process{StartInfo=psi,EnableRaisingEvents=true};
-            trace.OutputDataReceived+=(s,e)=>Receive(e.Data);trace.ErrorDataReceived+=(s,e)=>Receive(e.Data);
-            trace.Exited+=(s,e)=>{try{if(!IsDisposed)BeginInvoke((Action)TraceEnded);}catch(InvalidOperationException){}};
-            if(!trace.Start())throw new InvalidOperationException("Não foi possível iniciar o fbtracemgr.");
-            trace.BeginOutputReadLine();trace.BeginErrorReadLine();start.Enabled=false;stop.Enabled=true;save.Enabled=false;clear.Enabled=true;routines.Enabled=false;status.Text="Iniciando sessão de trace...";
-        } catch(Exception ex){Cleanup();status.Text=ex.Message;MessageBox.Show(this,ex.Message,"Falha ao iniciar captura",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
-    }
-    void Receive(string line) {
-        if(line==null)return;
-        lock(gate) {
-            if(line.IndexOf("CSQL_TRACE_TEST",StringComparison.OrdinalIgnoreCase)>=0)probeSeen=true;
-            Match id=Regex.Match(line,@"(?:trace\s+session\s+id|session\s+id)\s*[:=]?\s*(\d+)",RegexOptions.IgnoreCase);
-            if(id.Success)Int32.TryParse(id.Groups[1].Value,out sessionId);
-            if(log!=null)log.WriteLine(line);
-            pending.Enqueue(line);while(pending.Count>20000)pending.Dequeue();
-        }
-    }
-    void FlushDisplay() {
-        if(sessionId>0&&!stopping&&!probeStarted&&trace!=null&&!trace.HasExited) {
-            probeStarted=true;probeTime=DateTime.Now;
-            string isql=Path.Combine(Path.GetDirectoryName(executable),"isql.exe");
-            if(File.Exists(isql)) {
-                Task.Run(delegate {
-                    try {string diagnostic;MainForm.RunSelectIsql("SELECT 1 AS CSQL_TRACE_TEST FROM RDB$DATABASE",isql,database,password,out diagnostic);
-                        if(!String.IsNullOrWhiteSpace(diagnostic))lock(gate)probeMessage="Falha no teste de conexão: "+diagnostic;
-                    } catch(Exception ex){lock(gate)probeMessage="Falha no teste de conexão: "+ex.Message;}
-                });
-            } else probeMessage="isql.exe não encontrado para testar a captura.";
-        }
-        var lines=new List<string>();lock(gate){while(pending.Count>0)lines.Add(pending.Dequeue());}
-        bool changed=false;
-        foreach(string line in lines) {
-            if(TraceDisplayEvent.IsHeader(line)) {
-                if(currentEvent.Length>0){AddDisplayEvent();changed=true;}
-                currentEvent.AppendLine(line);
-            } else if(currentEvent.Length>0)currentEvent.AppendLine(line);
-            lastLineAt=DateTime.Now;
-        }
-        if(currentEvent.Length>0&&DateTime.Now.Subtract(lastLineAt).TotalSeconds>=1){AddDisplayEvent();changed=true;}
-        if(changed)RefreshNewRows();
-        if(sessionId>0&&!stopping&&trace!=null&&!trace.HasExited) {
-            string diagnostic;lock(gate)diagnostic=probeMessage;
-            if(probeSeen)status.Text="Captura verificada · "+receivedEvents.ToString("N0")+" eventos recebidos";
-            else if(!String.IsNullOrEmpty(diagnostic))status.Text=diagnostic;
-            else if(probeStarted&&DateTime.Now.Subtract(probeTime).TotalSeconds>12)status.Text="Sessão ativa, porém o teste não apareceu no Trace. Verifique o servidor e o filtro do banco.";
-            else status.Text="Verificando captura no banco selecionado...";
-        }
-    }
-    void AddDisplayEvent() {
-        var item=TraceDisplayEvent.Parse(currentEvent.ToString());events.Add(item);newDisplayEvents.Add(item);receivedEvents++;currentEvent.Clear();
-        if(events.Count>2000)events.RemoveRange(0,events.Count-2000);
-    }
-    bool MatchesFilter(TraceDisplayEvent item) {
-        if(writesOnly.Checked&&item.Action!="UPDATE"&&item.Action!="INSERT INTO"&&item.Action!="DELETE FROM"&&item.Action!="MERGE INTO")return false;
-        string term=search.Text.Trim();return term.Length==0||item.Raw.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
-    }
-    void DisplayCurrentEvent() {
-        var item=grid.CurrentRow==null?null:grid.CurrentRow.Tag as TraceDisplayEvent;
-        if(item==null||Object.ReferenceEquals(item,displayedItem))return;
-        displayedItem=item;output.Text=(String.IsNullOrEmpty(item.Fields)?"":"Campos"+Environment.NewLine+item.Fields+Environment.NewLine+Environment.NewLine)+item.Raw;
-    }
-    void RefreshNewRows() {
-        if(pauseView.Checked){newDisplayEvents.Clear();return;}
-        var selected=new HashSet<TraceDisplayEvent>();
-        foreach(DataGridViewRow row in grid.SelectedRows)if(row.Tag is TraceDisplayEvent)selected.Add((TraceDisplayEvent)row.Tag);
-        var current=grid.CurrentRow==null?null:grid.CurrentRow.Tag as TraceDisplayEvent;
-        updatingGrid=true;grid.SuspendLayout();
-        try {
-            foreach(var item in newDisplayEvents) {
-                if(!MatchesFilter(item))continue;
-                grid.Rows.Insert(0,item.Time,item.Action,item.Table,item.FieldSummary(),item.FieldNames.Count==0?"":"Ver tudo");
-                grid.Rows[0].Tag=item;if(item.FieldNames.Count==0)grid.Rows[0].Cells[4]=new DataGridViewTextBoxCell();
-                if(grid.Rows.Count>500)grid.Rows.RemoveAt(grid.Rows.Count-1);
-            }
-            if(current!=null||selected.Count>0) {
-                grid.ClearSelection();
-                if(grid.CurrentRow==null||!Object.ReferenceEquals(grid.CurrentRow.Tag,current))
-                    foreach(DataGridViewRow row in grid.Rows)if(row.Tag is TraceDisplayEvent&&Object.ReferenceEquals(row.Tag,current)){grid.CurrentCell=row.Cells[0];break;}
-                grid.ClearSelection();
-                foreach(DataGridViewRow row in grid.Rows)if(row.Tag is TraceDisplayEvent&&selected.Contains((TraceDisplayEvent)row.Tag))row.Selected=true;
-            }
-            countLabel.Text=grid.Rows.Count.ToString("N0")+" visíveis · "+events.Count.ToString("N0")+" recentes";
-        } finally {newDisplayEvents.Clear();grid.ResumeLayout();updatingGrid=false;DisplayCurrentEvent();}
-    }
-    void CopyTraceSelection(bool fullEvent) {
-        var rows=new List<DataGridViewRow>();
-        foreach(DataGridViewRow row in grid.SelectedRows)if(row.Tag is TraceDisplayEvent)rows.Add(row);
-        if(rows.Count==0&&grid.CurrentRow!=null&&grid.CurrentRow.Tag is TraceDisplayEvent)rows.Add(grid.CurrentRow);
-        rows.Sort((a,b)=>a.Index.CompareTo(b.Index));
-        if(rows.Count==0){status.Text="Selecione um evento para copiar.";return;}
-        var text=new StringBuilder();
-        foreach(var row in rows) {
-            var item=(TraceDisplayEvent)row.Tag;
-            if(fullEvent){text.AppendLine(item.Raw);text.AppendLine();}
-            else text.AppendLine(item.Time+"\t"+item.Action+"\t"+item.Table+"\t"+item.Fields);
-        }
-        status.Text=ClipboardCopyHelper.TrySetText(text.ToString().TrimEnd())?"Seleção copiada.":"Não foi possível copiar. Tente novamente.";
-    }
-    void RebuildGrid() {
-        if(grid==null)return;
-        TraceDisplayEvent selected=grid.CurrentRow==null?null:grid.CurrentRow.Tag as TraceDisplayEvent;
-        updatingGrid=true;grid.SuspendLayout();
-        try {
-            grid.Rows.Clear();
-            for(int i=events.Count-1;i>=0;i--) {
-                TraceDisplayEvent item=events[i];
-                if(!MatchesFilter(item))continue;
-                if(grid.Rows.Count>=500)break;
-                int row=grid.Rows.Add(item.Time,item.Action,item.Table,item.FieldSummary(),item.FieldNames.Count==0?"":"Ver tudo");grid.Rows[row].Tag=item;
-                if(item.FieldNames.Count==0)grid.Rows[row].Cells[4]=new DataGridViewTextBoxCell();
-                if(item==selected)grid.CurrentCell=grid.Rows[row].Cells[0];
-            }
-            countLabel.Text=grid.Rows.Count.ToString("N0")+" visíveis · "+events.Count.ToString("N0")+" recentes";
-        } finally {grid.ResumeLayout();updatingGrid=false;DisplayCurrentEvent();}
-    }
-    async Task StopTrace() {
-        if(stopping)return;stopping=true;stop.Enabled=false;status.Text="Encerrando captura...";
-        int id;lock(gate)id=sessionId;
-        string error=await Task.Run(delegate {
-            try {
-                if(trace==null||trace.HasExited)return "";
-                if(id>0) {
-                    var psi=new ProcessStartInfo{FileName=executable,Arguments="-stop -id "+id.ToString()+ConnectionArgs(),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-                    using(var p=Process.Start(psi)){Task<string> a=p.StandardOutput.ReadToEndAsync(),b=p.StandardError.ReadToEndAsync();if(!p.WaitForExit(15000)){p.Kill();return "Tempo excedido ao encerrar a sessão de trace.";}if(p.ExitCode!=0)return b.Result+" "+a.Result;}
-                }
-                return "";
-            } catch(Exception ex){return ex.Message;}
-        });
-        if(trace!=null&&!trace.HasExited){try{if(!trace.WaitForExit(2000))trace.Kill();}catch{}}
-        stopping=false;TraceEnded();if(!String.IsNullOrWhiteSpace(error))status.Text=error;
-    }
-    void TraceEnded() {
-        FlushDisplay();if(currentEvent.Length>0){AddDisplayEvent();RefreshNewRows();}start.Enabled=true;stop.Enabled=false;save.Enabled=File.Exists(logPath??"");routines.Enabled=true;
-        if(!stopping)status.Text="Captura encerrada. Consulte o log para verificar mensagens do Firebird.";
-    }
-    void SaveLog() {
-        using(var dialog=new SaveFileDialog{Filter="Log (*.log)|*.log|Texto (*.txt)|*.txt",FileName="Gravacoes_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")+".log"}) {
-            if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-            try{lock(gate){if(log!=null)log.Flush();File.Copy(logPath,dialog.FileName,true);}status.Text="Log salvo.";}catch(Exception ex){MessageBox.Show(this,ex.Message,"Falha ao salvar");}
-        }
-    }
-    void ShowFields(TraceDisplayEvent item) {
-        using(var form=new Form{Text="Campos · "+item.Table,Width=590,Height=530,MinimumSize=new Size(420,320),StartPosition=FormStartPosition.CenterParent,Icon=Icon}) {
-            var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(12)};
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));form.Controls.Add(layout);
-            layout.Controls.Add(new Label{Text=item.Action+" · "+item.Table+" · "+item.FieldNames.Count.ToString()+" campo(s)\nDigite abaixo para buscar um campo.",AutoSize=true,Font=new Font("Segoe UI",11,FontStyle.Bold),Padding=new Padding(0,0,0,8)},0,0);
-            var filter=new TextBox{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,8)};layout.Controls.Add(filter,0,1);
-            var list=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,MultiSelect=true,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill};
-            list.Columns.Add("Order","Nº");list.Columns.Add("Field","Campo");list.Columns[0].FillWeight=15;list.Columns[1].FillWeight=85;layout.Controls.Add(list,0,2);
-            var footer=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,WrapContents=true,Padding=new Padding(0,8,0,0)};
-            var copy=new Button{Text="Copiar selecionados",AutoSize=true};var all=new Button{Text="Copiar todos",AutoSize=true};var close=new Button{Text="Fechar",AutoSize=true,DialogResult=DialogResult.Cancel};
-            footer.Controls.Add(copy);footer.Controls.Add(all);footer.Controls.Add(close);layout.Controls.Add(footer,0,3);form.CancelButton=close;
-            Action reload=delegate {
-                list.Rows.Clear();string term=filter.Text.Trim();
-                for(int i=0;i<item.FieldNames.Count;i++)if(term.Length==0||item.FieldNames[i].IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)list.Rows.Add(i+1,item.FieldNames[i]);
-            };
-            Action<bool> copyFields=delegate(bool every) {
-                var values=new List<string>();
-                if(every)values.AddRange(item.FieldNames);
-                else foreach(DataGridViewRow row in list.Rows)if(row.Selected)values.Add(Convert.ToString(row.Cells[1].Value));
-                if(values.Count>0&&!ClipboardCopyHelper.TrySetText(String.Join(Environment.NewLine,values.ToArray())))MessageBox.Show(form,"Não foi possível copiar. Tente novamente.","Área de transferência",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-            };
-            filter.TextChanged+=(s,e)=>reload();copy.Click+=(s,e)=>copyFields(false);all.Click+=(s,e)=>copyFields(true);
-            list.KeyDown+=(s,e)=>{if(e.Control&&e.KeyCode==Keys.C){copyFields(false);e.Handled=true;e.SuppressKeyPress=true;}};
-            filter.AccessibleName="Buscar campo";
-            reload();form.ShowDialog(this);
-        }
-    }
-    void ClearLogs() {
-        if(MessageBox.Show(this,"Apagar os logs e eventos desta captura? O conteúdo não salvo será perdido.","Limpar logs",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-        try {
-            lock(gate) {
-                if(log!=null){log.Flush();log.BaseStream.SetLength(0);log.BaseStream.Position=0;}
-                pending.Clear();
-            }
-            currentEvent.Clear();events.Clear();newDisplayEvents.Clear();grid.Rows.Clear();displayedItem=null;receivedEvents=0;
-            countLabel.Text="0 eventos";output.Text="Selecione um evento para ver os detalhes.";
-            if(trace==null||trace.HasExited){save.Enabled=false;clear.Enabled=false;}
-            status.Text="Logs limpos.";
-        } catch(Exception ex){MessageBox.Show(this,ex.Message,"Falha ao limpar logs",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
-    }
-    void Cleanup() {
-        if(trace!=null){try{if(!trace.HasExited)trace.Kill();}catch{}trace.Dispose();trace=null;}
-        lock(gate){if(log!=null){log.Dispose();log=null;}pending.Clear();}
-        if(folder!=null){try{Directory.Delete(folder,true);}catch{}folder=null;}
-    }
-}
-
 internal sealed class DatabaseMonitorForm : Form {
     string exe;
     readonly string database,password;
@@ -908,40 +359,21 @@ internal sealed class DatabaseMonitorForm : Form {
     readonly DataGridView eventsGrid;
     readonly System.Windows.Forms.Timer timer;
     string lastTechnicalDetails="";int changedRecordsCount=0;
-    string lastProgress="",lastWarning="";
     DateTime? lastCompleted;
-    long lastProgressTicks;
-    void ReportProgress(string message) {
-        long now=DateTime.UtcNow.Ticks;
-        if(now-Interlocked.Read(ref lastProgressTicks)<TimeSpan.TicksPerSecond)return;
-        Interlocked.Exchange(ref lastProgressTicks,now);
-        try {if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)delegate{if(monitoring&&!IsDisposed){lastProgress=message;stateLabel.Text="Lendo · "+message;stateLabel.ForeColor=Color.DarkOrange;}});} catch(InvalidOperationException){}
-    }
-    bool wholeDatabase;
-    readonly CheckBox wholeDatabaseCheck;
-    readonly Func<string> resolveIsql;
     readonly string queryError;
-    readonly Dictionary<string,MonitorQueryState> databaseStates=new Dictionary<string,MonitorQueryState>(StringComparer.Ordinal);
-    readonly Dictionary<string,string> fingerprints=new Dictionary<string,string>(StringComparer.Ordinal);
+    readonly Func<string> resolveIsql;
     CancellationTokenSource monitorCancellation;
-    bool useIsqlFallback;
     bool polling=false,monitoring=false;
-    public DatabaseMonitorForm(string executable,string databasePath,string dbPassword,List<Tuple<string,string>> sqlQueries,bool allTables=false,Func<string> findIsql=null,string validationError=null) {
-        wholeDatabase=allTables;resolveIsql=findIsql;queryError=validationError;
+    public DatabaseMonitorForm(string executable,string databasePath,string dbPassword,List<Tuple<string,string>> sqlQueries,Func<string> findIsql=null,string validationError=null) {
+        resolveIsql=findIsql;queryError=validationError;
         exe=executable;database=databasePath;password=dbPassword;foreach(Tuple<string,string> item in sqlQueries)queries.Add(new MonitorQueryState(item.Item1,item.Item2));
         Text="Monitoramento do banco";Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);Width=1120;Height=610;MinimumSize=new Size(820,450);StartPosition=FormStartPosition.CenterParent;
         var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(10)};root.RowStyles.Add(new RowStyle(SizeType.AutoSize));root.RowStyles.Add(new RowStyle(SizeType.Absolute,92));root.RowStyles.Add(new RowStyle(SizeType.AutoSize));root.RowStyles.Add(new RowStyle(SizeType.Percent,100));root.RowStyles.Add(new RowStyle(SizeType.AutoSize));Controls.Add(root);
         var top=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=false};top.Controls.Add(new Label{Text="Reexecutar a cada",AutoSize=true,Margin=new Padding(3,8,5,3)});interval=new NumericUpDown{Minimum=1,Maximum=3600,Value=1,Width=70,Margin=new Padding(0,3,5,3)};top.Controls.Add(interval);top.Controls.Add(new Label{Text="segundo(s)",AutoSize=true,Margin=new Padding(0,8,12,3)});startButton=new Button{Text="Iniciar monitoramento",AutoSize=true,Height=27,Margin=new Padding(2)};startButton.Click+=(s,e)=>ToggleMonitoring();top.Controls.Add(startButton);clearButton=new Button{Text="Limpar histórico",AutoSize=true,Height=27,Margin=new Padding(6,2,2,2)};clearButton.Click+=(s,e)=>{eventsGrid.Rows.Clear();changedRecordsCount=0;UpdateChangedRecordsCount(0);};top.Controls.Add(clearButton);var logButton=new Button{Text="Criar log",AutoSize=true,Height=27,Margin=new Padding(6,2,2,2)};logButton.Click+=(s,e)=>CreateMonitorLog();top.Controls.Add(logButton);var detailButton=new Button{Text="Detalhes",AutoSize=true,Height=27,Margin=new Padding(6,2,2,2)};detailButton.Click+=(s,e)=>ShowMonitorDetails();top.Controls.Add(detailButton);root.Controls.Add(top,0,0);
         string sqlText=String.Join(Environment.NewLine+Environment.NewLine,sqlQueries.ConvertAll(delegate(Tuple<string,string> q){return q.Item2;}).ToArray());
         var previewPanel=new Panel{Dock=DockStyle.Fill};
-        wholeDatabaseCheck=new CheckBox{Text="Monitorar todo o banco",AutoSize=true,Dock=DockStyle.Top,Checked=allTables};
-        var sqlPreview=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,WordWrap=true,Font=new Font("Consolas",9)};
-        Action updatePreview=delegate {
-            wholeDatabase=wholeDatabaseCheck.Checked;
-            sqlPreview.Text=wholeDatabase?"Todas as tabelas de usuário serão verificadas a cada ciclo. Campos BLOB são ignorados. Aguarde a referência inicial e altere a configuração no sistema. Bancos grandes podem consumir bastante memória e gerar carga no servidor. Tabelas sem chave primária são comparadas por registros completos.":(String.IsNullOrWhiteSpace(queryError)?sqlText:queryError);
-        };
-        previewPanel.Controls.Add(sqlPreview);previewPanel.Controls.Add(wholeDatabaseCheck);root.Controls.Add(previewPanel,0,1);
-        wholeDatabaseCheck.CheckedChanged+=(s,e)=>updatePreview();updatePreview();
+        var sqlPreview=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,WordWrap=true,Font=new Font("Consolas",9),Text=String.IsNullOrWhiteSpace(queryError)?sqlText:queryError};
+        previewPanel.Controls.Add(sqlPreview);root.Controls.Add(previewPanel,0,1);
         var note=new Label{Text="Novos registros mostram um resumo dos campos. Dê duplo clique no evento para ver todos os campos e valores. Os valores alterados aparecem destacados.",AutoSize=true,MaximumSize=new Size(1050,0),ForeColor=Color.DimGray,Padding=new Padding(0,6,0,7)};root.Controls.Add(note,0,2);
         eventsGrid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.None,AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.DisplayedCells,ScrollBars=ScrollBars.Both,DefaultCellStyle=new DataGridViewCellStyle{WrapMode=DataGridViewTriState.True,BackColor=Color.FromArgb(236,238,240),ForeColor=Color.FromArgb(35,41,48)},SelectionMode=DataGridViewSelectionMode.FullRowSelect,RowHeadersVisible=false,BackgroundColor=Color.FromArgb(226,229,232),GridColor=Color.FromArgb(201,206,211),AlternatingRowsDefaultCellStyle=new DataGridViewCellStyle{BackColor=Color.FromArgb(220,224,228)}};
         eventsGrid.Columns.Add("Hora","Data e hora");eventsGrid.Columns.Add("Consulta","Consulta/tabela");eventsGrid.Columns.Add("Tipo","Alteração");eventsGrid.Columns.Add("Chave","Registro");eventsGrid.Columns.Add("Campo","Campo alterado");eventsGrid.Columns.Add("Antes","Valor anterior");eventsGrid.Columns.Add("Depois","Valor novo");eventsGrid.Columns.Add("Resumo","Resumo do registro");
@@ -952,48 +384,21 @@ internal sealed class DatabaseMonitorForm : Form {
     }
     void ToggleMonitoring() {
         if(monitoring){StopMonitoring("Monitoramento pausado.");return;}
-        if(!wholeDatabase) {
-            if(!String.IsNullOrWhiteSpace(queryError)||queries.Count==0){MessageBox.Show(this,queryError??"Digite ao menos uma consulta SELECT no editor SQL ou marque Monitorar todo o banco.","Consulta necessária",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
+            if(!String.IsNullOrWhiteSpace(queryError)||queries.Count==0){MessageBox.Show(this,queryError??"Digite ao menos uma consulta SELECT no editor SQL.","Consulta necessária",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
             if(String.IsNullOrEmpty(exe)&&resolveIsql!=null)exe=resolveIsql();
             if(String.IsNullOrEmpty(exe))return;
-        }
-        monitorCancellation=new CancellationTokenSource();useIsqlFallback=false;lastTechnicalDetails="";lastWarning="";lastProgress="";lastCompleted=null;Interlocked.Exchange(ref lastProgressTicks,0);
-        monitoring=true;wholeDatabaseCheck.Enabled=false;databaseStates.Clear();fingerprints.Clear();foreach(MonitorQueryState query in queries)query.Previous=null;interval.Enabled=false;startButton.Text="Parar monitoramento";stateLabel.Text="Executando as consultas para registrar os valores iniciais...";stateLabel.ForeColor=Color.DarkOrange;timer.Interval=(int)interval.Value*1000;timer.Start();Poll();
+        monitorCancellation=new CancellationTokenSource();lastTechnicalDetails="";lastCompleted=null;
+        monitoring=true;foreach(MonitorQueryState query in queries)query.Previous=null;interval.Enabled=false;startButton.Text="Parar monitoramento";stateLabel.Text="Executando as consultas para registrar os valores iniciais...";stateLabel.ForeColor=Color.DarkOrange;timer.Interval=(int)interval.Value*1000;timer.Start();Poll();
     }
     void StopMonitoring(string message) {
         monitoring=false;timer.Stop();
         if(monitorCancellation!=null){monitorCancellation.Cancel();if(!polling){monitorCancellation.Dispose();monitorCancellation=null;}}
-        interval.Enabled=!polling;startButton.Text="Iniciar monitoramento";startButton.Enabled=!polling;wholeDatabaseCheck.Enabled=!polling;
+        interval.Enabled=!polling;startButton.Text="Iniciar monitoramento";startButton.Enabled=!polling;
         if(!IsDisposed){stateLabel.Text=polling&&message=="Monitoramento pausado."?"Interrompendo a leitura em andamento...":message;stateLabel.ForeColor=Color.DimGray;}
     }
     async void Poll() {
         if(!monitoring||polling||IsDisposed)return;polling=true;timer.Stop();CancellationToken token=monitorCancellation.Token;
         try {
-            if(wholeDatabase) {
-                var previous=new Dictionary<string,string>(fingerprints,StringComparer.Ordinal);
-                List<DatabaseTableSnapshot> snapshots=null;
-                if(useIsqlFallback)snapshots=await Task.Run(delegate{return WholeDatabaseReader.ReadIsql(exe,database,password,token,ReportProgress);});
-                else {
-                    try {snapshots=await Task.Run(delegate{return WholeDatabaseReader.Read(database,password,token,previous,ReportProgress);});}
-                    catch(Exception ex) {
-                        token.ThrowIfCancellationRequested();
-                        if(!WholeDatabaseReader.IsConnectionReadFailure(ex))throw;
-                        lastWarning=ex.ToString();
-                        if(String.IsNullOrEmpty(exe)||!File.Exists(exe))exe=resolveIsql==null?null:resolveIsql();
-                        if(String.IsNullOrEmpty(exe))throw new InvalidOperationException("Falha de leitura pelo driver Firebird. Localize o isql.exe para usar a conexão alternativa.",ex);
-                        useIsqlFallback=true;
-                    }
-                    if(useIsqlFallback) {
-                        stateLabel.Text="Falha no driver. Tentando leitura pelo isql (pode ser mais lento)...";
-                        snapshots=await Task.Run(delegate{return WholeDatabaseReader.ReadIsql(exe,database,password,token,ReportProgress);});
-                        token.ThrowIfCancellationRequested();
-                        databaseStates.Clear();fingerprints.Clear();
-                        AddEvent(DateTime.Now,"Monitoramento","Conexão alternativa","","","","Referência reiniciada pelo isql após falha de leitura do driver.");
-                    }
-                }
-                if(IsDisposed||!monitoring||token.IsCancellationRequested)return;
-                ApplyDatabaseSnapshots(snapshots);lastCompleted=DateTime.Now;return;
-            }
             var result=await Task.Run(delegate{var output=new List<Tuple<DataTable,string>>();foreach(MonitorQueryState query in queries){token.ThrowIfCancellationRequested();string diagnostic="";if(!query.MetadataLoaded){query.MetadataLoaded=true;if(!query.Name.StartsWith("Consulta ",StringComparison.OrdinalIgnoreCase)){string relation=query.Name.Replace("'","''");string keySql="SELECT TRIM(S.RDB$FIELD_NAME) AS FIELD_NAME FROM RDB$RELATION_CONSTRAINTS C JOIN RDB$INDEX_SEGMENTS S ON S.RDB$INDEX_NAME=C.RDB$INDEX_NAME WHERE C.RDB$RELATION_NAME='"+relation+"' AND C.RDB$CONSTRAINT_TYPE='PRIMARY KEY' ORDER BY S.RDB$FIELD_POSITION;";DataTable keyTable=MainForm.RunSelectIsql(keySql,exe,database,password,null,token,out diagnostic);if(String.IsNullOrWhiteSpace(diagnostic)&&keyTable.Columns.Contains("FIELD_NAME"))foreach(DataRow keyRow in keyTable.Rows){string key=Convert.ToString(keyRow["FIELD_NAME"]).Trim();if(key.Length>0)query.KeyColumns.Add(key);}diagnostic="";}}DataTable table=MainForm.RunSelectIsql(query.Sql,exe,database,password,null,token,out diagnostic);output.Add(Tuple.Create(table,diagnostic));if(!String.IsNullOrWhiteSpace(diagnostic))break;}return output;});
             if(IsDisposed||!monitoring||token.IsCancellationRequested)return;
             for(int i=0;i<result.Count;i++)if(!String.IsNullOrWhiteSpace(result[i].Item2))throw new Exception("Consulta "+queries[i].Name+":"+Environment.NewLine+result[i].Item2);
@@ -1009,46 +414,15 @@ internal sealed class DatabaseMonitorForm : Form {
                 foreach(MonitorNewRecord record in arrived){AddEvent(now,query.Name,"Novo registro",record.Key,"","","",record.Summary,record.Details);added++;}
                 foreach(MonitorFieldChange change in changed){AddEvent(now,query.Name,"Campo alterado",change.Key,change.Field,change.Before,change.After);modified++;}                query.Previous=current.Copy();
             }
-            changedRecordsCount+=affectedRecords;UpdateChangedRecordsCount(affectedRecords);stateLabel.Text=(added+removed+modified>0?(Quantity(modified,"campo alterado","campos alterados")+", "+Quantity(added,"registro novo","registros novos")+" e "+Quantity(removed,"registro removido","registros removidos")+". "):"Nenhuma mudança encontrada. ")+Quantity(queries.Count,"consulta verificada","consultas verificadas")+" a cada "+Quantity((int)interval.Value,"segundo","segundos")+".";stateLabel.ForeColor=added+removed+modified>0?Color.DarkBlue:Color.DarkGreen;        } catch(Exception ex){if(!IsDisposed&&!token.IsCancellationRequested){lastTechnicalDetails=ex.ToString();AddEvent(DateTime.Now,"Monitoramento","Falha na consulta","","","",ex.Message);StopMonitoring("O monitoramento foi pausado por um erro. Abra Detalhes para ver a mensagem e corrigir o SQL ou a conexão.");}}
+            lastCompleted=DateTime.Now;changedRecordsCount+=affectedRecords;UpdateChangedRecordsCount(affectedRecords);stateLabel.Text=(added+removed+modified>0?(Quantity(modified,"campo alterado","campos alterados")+", "+Quantity(added,"registro novo","registros novos")+" e "+Quantity(removed,"registro removido","registros removidos")+". "):"Nenhuma mudança encontrada. ")+Quantity(queries.Count,"consulta verificada","consultas verificadas")+" a cada "+Quantity((int)interval.Value,"segundo","segundos")+".";stateLabel.ForeColor=added+removed+modified>0?Color.DarkBlue:Color.DarkGreen;        } catch(Exception ex){if(!IsDisposed&&!token.IsCancellationRequested){lastTechnicalDetails=ex.ToString();AddEvent(DateTime.Now,"Monitoramento","Falha na consulta","","","",ex.Message);StopMonitoring("O monitoramento foi pausado por um erro. Abra Detalhes para ver a mensagem e corrigir o SQL ou a conexão.");}}
         finally {
             polling=false;
             if(monitoring&&!IsDisposed)timer.Start();
             if(!monitoring){
                 if(monitorCancellation!=null){monitorCancellation.Dispose();monitorCancellation=null;}
-                if(!IsDisposed){startButton.Enabled=true;wholeDatabaseCheck.Enabled=true;interval.Enabled=true;if(stateLabel.Text=="Interrompendo a leitura em andamento...")stateLabel.Text="Monitoramento interrompido.";}
+                if(!IsDisposed){startButton.Enabled=true;interval.Enabled=true;if(stateLabel.Text=="Interrompendo a leitura em andamento...")stateLabel.Text="Monitoramento interrompido.";}
             }
         }
-    }
-    void ApplyDatabaseSnapshots(List<DatabaseTableSnapshot> snapshots) {
-        DateTime now=DateTime.Now;int fields=0,added=0,removed=0,records=0;bool initial=databaseStates.Count==0;
-        var present=new HashSet<string>(StringComparer.Ordinal);
-        foreach(var snapshot in snapshots) {
-            present.Add(snapshot.Name);MonitorQueryState state;
-            fingerprints[snapshot.Name]=snapshot.Fingerprint;
-            if(snapshot.Data==null)continue;
-            if(!databaseStates.TryGetValue(snapshot.Name,out state)) {
-                if(!initial)AddEvent(now,snapshot.Name,"Tabela encontrada","","","","Referência inicial criada para esta tabela.");
-                state=new MonitorQueryState(snapshot.Name,"");databaseStates.Add(snapshot.Name,state);
-            }
-            if(state.Previous!=null) {
-                bool sameKeys=String.Join("\u001f",state.KeyColumns.ToArray())==String.Join("\u001f",snapshot.Keys.ToArray());
-                if(!SameSchema(state.Previous,snapshot.Data)||!sameKeys)AddEvent(now,snapshot.Name,"Estrutura alterada","","","","Nova referência criada.");
-                else {
-                    List<string> gone;List<MonitorNewRecord> arrived;List<MonitorFieldChange> changed;
-                    CompareRows(state.Previous,snapshot.Data,snapshot.Keys,out gone,out arrived,out changed);
-                    var updated=new HashSet<string>(StringComparer.Ordinal);
-                    foreach(string key in gone){AddEvent(now,snapshot.Name,"Registro removido",key,"","","");removed++;}
-                    foreach(var record in arrived){AddEvent(now,snapshot.Name,"Novo registro",record.Key,"","","",record.Summary,record.Details);added++;}
-                    foreach(var change in changed){AddEvent(now,snapshot.Name,"Campo alterado",change.Key,change.Field,change.Before,change.After);updated.Add(change.Key);fields++;}
-                    records+=gone.Count+arrived.Count+updated.Count;
-                }
-            }
-            state.KeyColumns=snapshot.Keys;state.Previous=snapshot.Data;
-        }
-        foreach(string name in new List<string>(databaseStates.Keys))if(!present.Contains(name)){databaseStates.Remove(name);fingerprints.Remove(name);AddEvent(now,name,"Tabela removida","","","","");}
-        changedRecordsCount+=records;UpdateChangedRecordsCount(records);
-        stateLabel.Text=(initial?"Referência criada. ":"")+Quantity(snapshots.Count,"tabela verificada","tabelas verificadas")+" em "+now.ToString("HH:mm:ss")+" | "+Quantity(fields,"campo alterado","campos alterados")+", "+Quantity(added,"registro novo","registros novos")+", "+Quantity(removed,"registro removido","registros removidos")+".";
-        stateLabel.ForeColor=fields+added+removed>0?Color.DarkBlue:Color.DarkGreen;
     }
     static bool SameSchema(DataTable a,DataTable b) { if(a.Columns.Count!=b.Columns.Count)return false;for(int i=0;i<a.Columns.Count;i++)if(!String.Equals(a.Columns[i].ColumnName,b.Columns[i].ColumnName,StringComparison.OrdinalIgnoreCase))return false;return true; }
     static string Quantity(int value,string singular,string plural) { return value.ToString("N0")+" "+(value==1?singular:plural); }
@@ -1108,13 +482,9 @@ internal sealed class DatabaseMonitorForm : Form {
     void ShowMonitorDetails() {
         var details=new StringBuilder();
         details.AppendLine("Estado: "+(monitoring?"Em execução":"Parado"));
-        details.AppendLine("Modo: "+(wholeDatabase?"Todo o banco":"Consultas SQL"));
-        if(wholeDatabase)details.AppendLine("Conexão: "+(useIsqlFallback?"isql":"Driver Firebird"));
+        details.AppendLine("Modo: Consultas SQL");
         details.AppendLine("Situação: "+stateLabel.Text);
-        if(!String.IsNullOrEmpty(lastProgress))details.AppendLine("Última etapa informada: "+lastProgress);
         details.AppendLine("Último ciclo concluído: "+(lastCompleted.HasValue?lastCompleted.Value.ToString("dd/MM/yyyy HH:mm:ss"):"Ainda não concluído"));
-        if(wholeDatabase)details.AppendLine("Tabelas na referência: "+databaseStates.Count.ToString());
-        if(!String.IsNullOrWhiteSpace(lastWarning)){details.AppendLine();details.AppendLine("Falha anterior com conexão alternativa:");details.AppendLine(lastWarning);}
         if(!String.IsNullOrWhiteSpace(lastTechnicalDetails)){details.AppendLine();details.AppendLine("Última falha:");details.AppendLine(lastTechnicalDetails);}
         else details.AppendLine("Nenhuma falha fatal registrada.");
         using(var form=new Form{Text="Detalhes do monitoramento",Width=800,Height=420,StartPosition=FormStartPosition.CenterParent}){
@@ -1205,7 +575,7 @@ internal sealed class SavedSqlEntry {
         Text="Consulta SQL Firebird - "+Program.VersionDisplay;Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);BackColor=Color.FromArgb(226,229,232);Width=1180;Height=820;MinimumSize=new Size(900,600);StartPosition=FormStartPosition.CenterScreen;tips=new ToolTip{AutoPopDelay=12000,InitialDelay=500,ReshowDelay=200,ShowAlways=true};
         var outer=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(2),BackColor=Color.FromArgb(226,229,232)};outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));outer.RowStyles.Add(new RowStyle(SizeType.Absolute,20));Controls.Add(outer);
         var menu=new MenuStrip{BackColor=Color.FromArgb(226,229,232),ForeColor=Color.FromArgb(35,41,48)};var fileMenu=new ToolStripMenuItem("Arquivo");var openItem=new ToolStripMenuItem("Abrir script SQL...");openItem.ShortcutKeys=Keys.Control|Keys.O;openItem.Click+=(s,e)=>OpenSqlScript();fileMenu.DropDownItems.Add(openItem);var saveItem=new ToolStripMenuItem("Salvar script SQL...");saveItem.ShortcutKeys=Keys.Control|Keys.S;saveItem.Click+=(s,e)=>SaveSqlScript();fileMenu.DropDownItems.Add(saveItem);var runFileItem=new ToolStripMenuItem("Executar arquivo SQL ou TXT...");runFileItem.Click+=(s,e)=>RunSqlFile();fileMenu.DropDownItems.Add(runFileItem);fileMenu.DropDownItems.Add(new ToolStripSeparator());var exitItem=new ToolStripMenuItem("Sair");exitItem.Click+=(s,e)=>Close();fileMenu.DropDownItems.Add(exitItem);menu.Items.Add(fileMenu);
-        var dbMenu=new ToolStripMenuItem("Banco");var connectItem=new ToolStripMenuItem("Conectar / testar conexão");connectItem.Click+=(s,e)=>ToggleConnection();dbMenu.DropDownItems.Add(connectItem);var chooseItem=new ToolStripMenuItem("Selecionar arquivo do banco...");chooseItem.Click+=(s,e)=>ChooseDatabase();dbMenu.DropDownItems.Add(chooseItem);var recentItem=new ToolStripMenuItem("Bancos usados recentemente");recentItem.Click+=(s,e)=>ShowRecentDatabases();dbMenu.DropDownItems.Add(recentItem);dbMenu.DropDownItems.Add(new ToolStripSeparator());var pathsItem=new ToolStripMenuItem("Configurar Paths");pathsItem.Click+=(s,e)=>ConfigureCompanyPaths();dbMenu.DropDownItems.Add(pathsItem);dbMenu.DropDownItems.Add(new ToolStripSeparator());var tableItem=new ToolStripMenuItem("Listar tabelas");tableItem.Click+=(s,e)=>ShowTableList();dbMenu.DropDownItems.Add(tableItem);var searchObjectsItem=new ToolStripMenuItem("Pesquisar tabelas e campos...");searchObjectsItem.Click+=(s,e)=>ShowDatabaseNameSearch();dbMenu.DropDownItems.Add(searchObjectsItem);var objectsItem=new ToolStripMenuItem("Views, procedures e generators...");objectsItem.Click+=(s,e)=>ShowDatabaseObjects();dbMenu.DropDownItems.Add(objectsItem);var infoItem=new ToolStripMenuItem("Informações do banco");infoItem.Click+=(s,e)=>ShowDatabaseInfo();dbMenu.DropDownItems.Add(infoItem);var monitorItem=new ToolStripMenuItem("Monitoramento do banco");var traceMonitorItem=new ToolStripMenuItem("Rastrear operações do banco (Trace)...");traceMonitorItem.Click+=(s,e)=>OpenDatabaseMonitor();monitorItem.DropDownItems.Add(traceMonitorItem);var sqlMonitorItem=new ToolStripMenuItem("Monitorar consultas SQL...");sqlMonitorItem.Click+=(s,e)=>OpenQueryDatabaseMonitor();monitorItem.DropDownItems.Add(sqlMonitorItem);dbMenu.DropDownItems.Add(monitorItem);dbMenu.DropDownItems.Add(new ToolStripSeparator());dbMenu.DropDownItems.Add(new ToolStripSeparator());var backupItem=new ToolStripMenuItem("Fazer backup...");backupItem.Click+=(s,e)=>BackupDatabase();dbMenu.DropDownItems.Add(backupItem);var restoreItem=new ToolStripMenuItem("Restaurar backup...");restoreItem.Click+=(s,e)=>RestoreDatabase();dbMenu.DropDownItems.Add(restoreItem);menu.Items.Add(dbMenu);
+        var dbMenu=new ToolStripMenuItem("Bancos");var connectItem=new ToolStripMenuItem("Conectar / testar conexão");connectItem.Click+=(s,e)=>ToggleConnection();dbMenu.DropDownItems.Add(connectItem);var chooseItem=new ToolStripMenuItem("Selecionar arquivo do banco...");chooseItem.Click+=(s,e)=>ChooseDatabase();dbMenu.DropDownItems.Add(chooseItem);var recentItem=new ToolStripMenuItem("Bancos usados recentemente");recentItem.Click+=(s,e)=>ShowRecentDatabases();dbMenu.DropDownItems.Add(recentItem);dbMenu.DropDownItems.Add(new ToolStripSeparator());var pathsItem=new ToolStripMenuItem("Configurar Paths");pathsItem.Click+=(s,e)=>ConfigureCompanyPaths();dbMenu.DropDownItems.Add(pathsItem);dbMenu.DropDownItems.Add(new ToolStripSeparator());var tableItem=new ToolStripMenuItem("Listar tabelas");tableItem.Click+=(s,e)=>ShowTableList();dbMenu.DropDownItems.Add(tableItem);var searchObjectsItem=new ToolStripMenuItem("Pesquisar tabelas e campos...");searchObjectsItem.Click+=(s,e)=>ShowDatabaseNameSearch();dbMenu.DropDownItems.Add(searchObjectsItem);var objectsItem=new ToolStripMenuItem("Views, procedures e generators...");objectsItem.Click+=(s,e)=>ShowDatabaseObjects();dbMenu.DropDownItems.Add(objectsItem);var infoItem=new ToolStripMenuItem("Informações do banco");infoItem.Click+=(s,e)=>ShowDatabaseInfo();dbMenu.DropDownItems.Add(infoItem);var monitorItem=new ToolStripMenuItem("Monitoramento do banco");var sqlMonitorItem=new ToolStripMenuItem("Monitorar consultas SQL...");sqlMonitorItem.Click+=(s,e)=>OpenQueryDatabaseMonitor();monitorItem.DropDownItems.Add(sqlMonitorItem);dbMenu.DropDownItems.Add(monitorItem);var importItem=new ToolStripMenuItem("Importação de Dados...");importItem.Click+=(s,e)=>OpenDataImport();dbMenu.DropDownItems.Add(importItem);dbMenu.DropDownItems.Add(new ToolStripSeparator());dbMenu.DropDownItems.Add(new ToolStripSeparator());var backupItem=new ToolStripMenuItem("Fazer backup...");backupItem.Click+=(s,e)=>BackupDatabase();dbMenu.DropDownItems.Add(backupItem);var restoreItem=new ToolStripMenuItem("Restaurar backup...");restoreItem.Click+=(s,e)=>RestoreDatabase();dbMenu.DropDownItems.Add(restoreItem);menu.Items.Add(dbMenu);
         var queryMenu=new ToolStripMenuItem("Consulta");var runItem=new ToolStripMenuItem("Executar SQL (F9)");runItem.Click+=(s,e)=>RunSql();queryMenu.DropDownItems.Add(runItem);var clearItem=new ToolStripMenuItem("Limpar editor");clearItem.Click+=(s,e)=>sqlBox.Clear();queryMenu.DropDownItems.Add(clearItem);queryMenu.DropDownItems.Add(new ToolStripSeparator());var generatorItem=new ToolStripMenuItem("Montar INSERT / UPDATE...");generatorItem.Click+=(s,e)=>GenerateSql();queryMenu.DropDownItems.Add(generatorItem);var exportAllResultsItem=new ToolStripMenuItem("Exportar INSERT / UPDATE de todos os resultados");var exportAllInsertItem=new ToolStripMenuItem("Gerar INSERT...");exportAllInsertItem.Click+=(s,e)=>GenerateAllQueriesBatchSql(true);var exportAllUpdateItem=new ToolStripMenuItem("Gerar UPDATE...");exportAllUpdateItem.Click+=(s,e)=>GenerateAllQueriesBatchSql(false);exportAllResultsItem.DropDownItems.Add(exportAllInsertItem);exportAllResultsItem.DropDownItems.Add(exportAllUpdateItem);queryMenu.DropDownOpening+=(s,e)=>exportAllResultsItem.Enabled=queryStates!=null&&queryStates.Count>1;queryMenu.DropDownItems.Add(new ToolStripSeparator());queryMenu.DropDownItems.Add(exportAllResultsItem);var historyItem=new ToolStripMenuItem("Histórico SQL desta sessão...");historyItem.Click+=(s,e)=>ShowSqlHistory();queryMenu.DropDownItems.Add(historyItem);var savedQueriesItem=new ToolStripMenuItem("Consultas salvas deste banco...");savedQueriesItem.Click+=(s,e)=>ShowSavedSqlQueries();queryMenu.DropDownItems.Add(savedQueriesItem);var saveCurrentQueryItem=new ToolStripMenuItem("Salvar SQL atual com nome...");saveCurrentQueryItem.Click+=(s,e)=>SaveCurrentSqlAsSaved();queryMenu.DropDownItems.Add(saveCurrentQueryItem);var findItem=new ToolStripMenuItem("Localizar (F3)...");findItem.Click+=(s,e)=>FindNext(true);queryMenu.DropDownItems.Add(findItem);var formatItem=new ToolStripMenuItem("Formatar SQL");formatItem.Click+=(s,e)=>FormatSql(false);queryMenu.DropDownItems.Add(formatItem);menu.Items.Add(queryMenu);
         var helpMenu=new ToolStripMenuItem("Ajuda");var shortcutsItem=new ToolStripMenuItem("Atalhos e opções");shortcutsItem.Click+=(s,e)=>ShowShortcuts();helpMenu.DropDownItems.Add(shortcutsItem);helpMenu.DropDownItems.Add(new ToolStripSeparator());var aboutItem=new ToolStripMenuItem("Sobre o Consulta SQL");aboutItem.Click+=(s,e)=>ShowAbout();helpMenu.DropDownItems.Add(aboutItem);menu.Items.Add(helpMenu);outer.Controls.Add(menu,0,0);
         var work=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Padding=new Padding(4),BackColor=Color.FromArgb(226,229,232)};work.RowStyles.Add(new RowStyle(SizeType.AutoSize));work.RowStyles.Add(new RowStyle(SizeType.Percent,100));outer.Controls.Add(work,0,1);
@@ -1767,16 +1137,8 @@ internal sealed class SavedSqlEntry {
     }
     void AddExport(FlowLayoutPanel p,string label,string ext) { var b=new Button { Text=label, AutoSize=true, Margin=new Padding(6) }; b.Click += (s,e)=>Export(ext); p.Controls.Add(b); }
     void ChooseDatabase() { using(var d=new OpenFileDialog { Title="Selecione o banco Firebird", Filter="Bancos Firebird (*.fdb;*.gdb)|*.fdb;*.gdb|Todos os arquivos (*.*)|*.*", CheckFileExists=true }) if(d.ShowDialog(this)==DialogResult.OK) dbBox.Text=d.FileName; }
-    void OpenDatabaseMonitor() {
-        if(!Ready())return;
-        string traceTool=Path.Combine(firebirdBin,"fbtracemgr.exe");
-        if(!File.Exists(traceTool)) {
-            using(var dialog=new OpenFileDialog{Title="Localize o fbtracemgr.exe do Firebird",Filter="fbtracemgr.exe|fbtracemgr.exe|Executáveis (*.exe)|*.exe",CheckFileExists=true}) {
-                if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-                traceTool=dialog.FileName;firebirdBin=Path.GetDirectoryName(traceTool);
-            }
-        }
-        using(var form=new DatabaseTraceForm(traceTool,dbBox.Text.Trim(),passBox.Text))form.ShowDialog(this);
+    void OpenDataImport() {
+        using(var form=new DataImportForm(dbBox.Text.Trim(),passBox.Text))form.ShowDialog(this);
     }
     void OpenQueryDatabaseMonitor() {
         if(!Ready())return;
@@ -1795,8 +1157,8 @@ internal sealed class SavedSqlEntry {
                 queries.Add(Tuple.Create(name,statement));
             }
         }
-        bool monitorAll=false;
-        using(var form=new DatabaseMonitorForm("",dbBox.Text.Trim(),passBox.Text,queries,monitorAll,IsqlPath,validationError))form.ShowDialog(this);
+
+        using(var form=new DatabaseMonitorForm("",dbBox.Text.Trim(),passBox.Text,queries,IsqlPath,validationError))form.ShowDialog(this);
     }    string IsqlPath() { string p=Path.Combine(firebirdBin,"isql.exe"); if(File.Exists(p)) return p; using(var d=new OpenFileDialog { Title="Localize o isql.exe do Firebird", Filter="isql.exe|isql.exe|Executáveis (*.exe)|*.exe", CheckFileExists=true }) { if(d.ShowDialog(this)==DialogResult.OK){firebirdBin=Path.GetDirectoryName(d.FileName); return d.FileName;} } return null; }
     bool Ready() { if(String.IsNullOrWhiteSpace(dbBox.Text)){status.Text="Informe o caminho do arquivo do banco Firebird.";status.ForeColor=Color.DarkRed;dbBox.Focus();return false;} if(String.IsNullOrEmpty(passBox.Text)){status.Text="Informe a senha do usuário SYSDBA.";status.ForeColor=Color.DarkRed;passBox.Focus();return false;} return true; }
     string GbakPath() { string p=Path.Combine(firebirdBin,"gbak.exe"); if(File.Exists(p))return p; using(var d=new OpenFileDialog { Title="Localize o gbak.exe do Firebird", Filter="gbak.exe|gbak.exe|Executáveis (*.exe)|*.exe", CheckFileExists=true }) { if(d.ShowDialog(this)==DialogResult.OK){firebirdBin=Path.GetDirectoryName(d.FileName);return d.FileName;} } return null; }
