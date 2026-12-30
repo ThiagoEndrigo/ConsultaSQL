@@ -21,6 +21,12 @@ internal static class DataImportTests {
     }
     [STAThread]
     public static void Main() {
+        ReleaseVersion legacy,first,next,display;
+        Check(ReleaseVersion.TryParse("v0.2.91",out legacy),"Versão anterior");
+        Check(ReleaseVersion.TryParse("v0.0.1-build.1",out first),"Tag com build");
+        Check(ReleaseVersion.TryParse("v0.0.1 - Build 1",out display)&&display.CompareTo(first)==0,"Versão exibida");
+        Check(ReleaseVersion.TryParse("v0.0.1-build.2",out next)&&next.CompareTo(first)>0&&first.CompareTo(legacy)>0,"Ordem de atualização");
+        Check(!ReleaseVersion.TryParse("v0.0.1-build.0",out next),"Build inválido");
         var exact=DataImportEngine.Compatible(Table("text",true),Table("text",false));
         Check(exact.Columns.Count==2&&exact.Warnings.Count==0,"Campos compatíveis");
         Reject(Table("text",false),Table("text",true));

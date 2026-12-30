@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 internal sealed class UpdateCandidate {
@@ -14,6 +15,26 @@ internal sealed class UpdateCandidate {
     public string ReleaseUrl;
 }
 
+internal sealed class ReleaseVersion : IComparable<ReleaseVersion> {
+    public Version Core;
+    public int Build;
+    public bool HasBuild;
+    public static bool TryParse(string text,out ReleaseVersion result) {
+        result=null;
+        Match m=Regex.Match((text??"").Trim(),@"^v?(?<core>\d+\.\d+\.\d+)(?:(?:-build\.| - Build )(?<build>\d+))?$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        Version core;int build=0;
+        if(!m.Success||!Version.TryParse(m.Groups["core"].Value,out core))return false;
+        bool hasBuild=m.Groups["build"].Success;
+        if(hasBuild&&(!Int32.TryParse(m.Groups["build"].Value,out build)||build<1||build>65534))return false;
+        result=new ReleaseVersion{Core=core,Build=build,HasBuild=hasBuild};return true;
+    }
+    public int CompareTo(ReleaseVersion other) {
+        if(other==null)return 1;
+        // The build-based series starts after the legacy 0.2.x series.
+        if(HasBuild!=other.HasBuild)return HasBuild?1:-1;
+        int core=Core.CompareTo(other.Core);return core!=0?core:Build.CompareTo(other.Build);
+    }
+}
 internal static class ConsultaSQLUpdater {
     const string ApiUrl="https://api.github.com/repos/ThiagoEndrigo/ConsultaSQL/releases/latest";
     const string AssetBase="https://github.com/ThiagoEndrigo/ConsultaSQL/releases/download/";
@@ -30,9 +51,10 @@ internal static class ConsultaSQLUpdater {
             Dictionary<string,object> release=Json.Deserialize<Dictionary<string,object>>(json);
             if(release==null||!release.ContainsKey("tag_name")||!release.ContainsKey("assets")){LastDiagnostic="O GitHub não retornou os dados esperados da versão mais recente.";return null;}
             string tag=Convert.ToString(release["tag_name"],CultureInfo.InvariantCulture);
-            Version newest;if(String.IsNullOrWhiteSpace(tag)||!Version.TryParse(tag.TrimStart('v','V'),out newest)){LastDiagnostic="A versão informada pelo GitHub não pôde ser interpretada.";return null;}
-            Version current=typeof(Program).Assembly.GetName().Version;
-            if(newest<=current){LastDiagnostic="Nenhuma atualização disponível. Versão em uso: "+Program.VersionDisplay+".";return null;}
+            ReleaseVersion newest;if(!ReleaseVersion.TryParse(tag,out newest)){LastDiagnostic="A versão informada pelo GitHub não pôde ser interpretada.";return null;}
+            ReleaseVersion current;
+            if(!ReleaseVersion.TryParse(Program.VersionDisplay,out current)){LastDiagnostic="A versão instalada não pôde ser interpretada.";return null;}
+            if(newest.CompareTo(current)<=0){LastDiagnostic="Nenhuma atualização disponível. Versão em uso: "+Program.VersionDisplay+".";return null;}
             object[] assets=release["assets"] as object[];
             if(assets==null) { ArrayList list=release["assets"] as ArrayList;if(list!=null)assets=list.ToArray(); }
             if(assets==null){LastDiagnostic="A release "+tag+" não contém uma lista válida de arquivos.";return null;}
@@ -44,12 +66,12 @@ internal static class ConsultaSQLUpdater {
             }
             Uri downloadUri;if(String.IsNullOrWhiteSpace(url)||!Uri.TryCreate(url,UriKind.Absolute,out downloadUri)||downloadUri.Scheme!=Uri.UriSchemeHttps||!String.Equals(downloadUri.Host,"github.com",StringComparison.OrdinalIgnoreCase)||!downloadUri.AbsolutePath.StartsWith("/ThiagoEndrigo/ConsultaSQL/releases/download/",StringComparison.OrdinalIgnoreCase)){LastDiagnostic="A release "+tag+" não possui um executável ConsultaSQL.exe válido.";return null;}
             string folder=Path.Combine(Path.GetTempPath(),"ConsultaSQL-Atualizacao");Directory.CreateDirectory(folder);
-            downloadPath=Path.Combine(folder,"ConsultaSQL-"+newest.ToString()+"-"+Guid.NewGuid().ToString("N")+".exe");
+            downloadPath=Path.Combine(folder,"ConsultaSQL-"+newest.Core.ToString()+"-build-"+newest.Build.ToString(CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N")+".exe");
             DownloadFile(downloadUri.AbsoluteUri,downloadPath,120000);
             FileInfo info=new FileInfo(downloadPath);if(info.Length<65536||info.Length>50L*1024L*1024L){TryDelete(downloadPath);downloadPath=null;LastDiagnostic="O executável baixado está fora do tamanho esperado.";return null;}
             using(FileStream file=File.OpenRead(downloadPath)){if(file.ReadByte()!='M'||file.ReadByte()!='Z'){TryDelete(downloadPath);downloadPath=null;LastDiagnostic="O arquivo baixado não parece ser um executável válido do Windows.";return null;}}
-            string productVersion=FileVersionInfo.GetVersionInfo(downloadPath).ProductVersion??"";Version binaryVersion;
-            if(!Version.TryParse(productVersion.Trim().TrimStart('v','V'),out binaryVersion)||binaryVersion!=newest){TryDelete(downloadPath);downloadPath=null;LastDiagnostic="A versão do executável baixado não corresponde à versão publicada ("+tag+").";return null;}
+            string productVersion=FileVersionInfo.GetVersionInfo(downloadPath).ProductVersion??"";ReleaseVersion binaryVersion;
+            if(!ReleaseVersion.TryParse(productVersion,out binaryVersion)||binaryVersion.CompareTo(newest)!=0){TryDelete(downloadPath);downloadPath=null;LastDiagnostic="A versão do executável baixado não corresponde à versão publicada ("+tag+").";return null;}
             LastDiagnostic="Nova versão "+tag+" encontrada.";
             return new UpdateCandidate{Tag=tag,DownloadPath=downloadPath,ReleaseUrl=url};
         } catch(Exception ex) {
