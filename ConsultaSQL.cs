@@ -14,10 +14,12 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Consulta SQL Firebird")]
 [assembly: System.Reflection.AssemblyProduct("Consulta SQL Firebird")]
-[assembly: System.Reflection.AssemblyVersion("0.2.94.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.94.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.94")]
-[assembly: System.Reflection.AssemblyDescription("v0.0.1 • build 20261230-1559")]
+// Update identity uses the internal version. The UI uses AssemblyDescription.
+// Follow AGENTS.md and Set-Version.ps1 when preparing releases.
+[assembly: System.Reflection.AssemblyVersion("0.2.95.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.95.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.95")]
+[assembly: System.Reflection.AssemblyDescription("v0.0.2 * build 20261230-1736")]
 
 internal static class GeneratedFileUX {
     public static void AskOpenFolder(IWin32Window owner,string filePath,string title) {

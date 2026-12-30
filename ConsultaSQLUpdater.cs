@@ -21,7 +21,7 @@ internal sealed class ReleaseVersion : IComparable<ReleaseVersion> {
     public bool HasBuild;
     public static bool TryParse(string text,out ReleaseVersion result) {
         result=null;
-        Match m=Regex.Match((text??"").Trim(),@"^v?(?<core>\d+\.\d+\.\d+)(?:(?:-build\.| - Build | \u2022 build )(?<build>\d{8}-\d{4}|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC|\d+))?$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        Match m=Regex.Match((text??"").Trim(),@"^v?(?<core>\d+\.\d+\.\d+)(?:(?:-build\.| - Build | [\u2022*] build )(?<build>\d{8}-\d{4}|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC|\d+))?$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         Version core;long build=0;
         if(!m.Success||!Version.TryParse(m.Groups["core"].Value,out core))return false;
         bool hasBuild=m.Groups["build"].Success;

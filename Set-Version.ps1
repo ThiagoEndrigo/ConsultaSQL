@@ -1,7 +1,37 @@
-param([string]$Version)
+﻿param([string]$Version, [string]$InternalVersion)
 $ErrorActionPreference = 'Stop'
 $path = Join-Path $PSScriptRoot 'ConsultaSQL.cs'
 $source = [IO.File]::ReadAllText($path)
+$legacy = [regex]::Match($source,'AssemblyInformationalVersion\("v(0\.2\.(\d+))"\)')
+if ($legacy.Success) {
+    $current = [int]$legacy.Groups[2].Value
+    if ([string]::IsNullOrWhiteSpace($InternalVersion)) { $InternalVersion = "0.2.$($current + 1)" }
+    if ($InternalVersion -notmatch '^0\.2\.(\d+)$' -or [int]$Matches[1] -le $current -or [int]$Matches[1] -gt 65534) {
+        throw 'Informe uma versão interna superior, como 0.2.95.'
+    }
+    $displayMatch = [regex]::Match($source,'AssemblyDescription\("v(\d+\.\d+\.\d+) [*•] build ')
+    if ([string]::IsNullOrWhiteSpace($Version)) {
+        if ($displayMatch.Success) { $Version = $displayMatch.Groups[1].Value } else { $Version = '0.0.2' }
+    }
+    if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use uma versão visual como 0.0.2.' }
+    $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmm',[Globalization.CultureInfo]::InvariantCulture)
+    foreach ($attribute in @('AssemblyVersion','AssemblyFileVersion')) {
+        $pattern = '\b' + $attribute + '\("[^"]*"\)'
+        $source = [regex]::Replace($source,$pattern,($attribute + '("' + $InternalVersion + '.0")'))
+    }
+    $source = [regex]::Replace($source,'AssemblyInformationalVersion\("[^"]*"\)',('AssemblyInformationalVersion("v' + $InternalVersion + '")'))
+    $description = 'AssemblyDescription("v' + $Version + ' * build ' + $stamp + '")'
+    if ([regex]::IsMatch($source,'AssemblyDescription\("[^"]*"\)')) {
+        $source = [regex]::Replace($source,'AssemblyDescription\("[^"]*"\)',$description)
+    } else {
+        $source = [regex]::Replace($source,'(AssemblyInformationalVersion\("[^"]*"\)\])',('$1' + [Environment]::NewLine + '[assembly: System.Reflection.' + $description + ']'))
+    }
+    [IO.File]::WriteAllText($path,$source,(New-Object Text.UTF8Encoding($true)))
+    Write-Output "v$Version * build $stamp (interno v$InternalVersion)"
+    Write-Output "Tag para publicação autorizada: v$InternalVersion"
+    return
+}
+
 $match = [regex]::Match($source, 'AssemblyInformationalVersion\("v(\d+\.\d+\.\d+)(?: - Build [^"]+| \u2022 build [^"]+)?"\)')
 if (-not $match.Success) { throw 'Versão não encontrada.' }
 $bridge = $match.Groups[1].Value -in @('0.2.92','0.2.93','0.2.94')
