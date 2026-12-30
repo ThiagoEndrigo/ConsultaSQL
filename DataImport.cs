@@ -299,6 +299,7 @@ internal sealed class DataImportForm : Form {
     bool filtering;
     readonly ComboBox duplicates=new ComboBox();
     readonly CheckBox deleteBeforeImport=new CheckBox();
+    readonly Label modeHint=new Label();
     readonly Button load=new Button(),validate=new Button(),start=new Button(),cancel=new Button(),all=new Button(),none=new Button();
     readonly Label status=new Label();
     readonly ProgressBar progress=new ProgressBar();
@@ -307,11 +308,14 @@ internal sealed class DataImportForm : Form {
     CancellationTokenSource cancellation;
     bool busy,loaded;
     public DataImportForm(string current,string password) {
-        Text="Importação de Dados";Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);Width=980;Height=730;MinimumSize=new Size(780,560);StartPosition=FormStartPosition.CenterParent;
+        Text="Importação de Dados";Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        MinimumSize=new Size(640,480);MaximizeBox=true;MinimizeBox=true;StartPosition=FormStartPosition.CenterParent;
+        Rectangle screen=Screen.FromPoint(Cursor.Position).WorkingArea;
+        Size=new Size(Math.Min(1200,Math.Max(640,screen.Width-48)),Math.Min(820,Math.Max(480,screen.Height-64)));
         var root=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=1,RowCount=6};
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent,60));root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));root.RowStyles.Add(new RowStyle(SizeType.Percent,40));Controls.Add(root);
+        root.RowStyles.Add(new RowStyle(SizeType.Percent,72));root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));root.RowStyles.Add(new RowStyle(SizeType.Percent,28));Controls.Add(root);
         var heading=new Label{Text="Importação de Dados",Font=new Font("Segoe UI",18,FontStyle.Bold),AutoSize=true,ForeColor=Color.FromArgb(35,65,89),Padding=new Padding(0,0,0,6)};
         root.Controls.Add(heading,0,0);
         inputs.Dock=DockStyle.Fill;inputs.ColumnCount=4;inputs.RowCount=3;inputs.AutoSize=true;
@@ -333,6 +337,7 @@ internal sealed class DataImportForm : Form {
         selectionCount.AutoSize=true;selectionCount.Margin=new Padding(8,8,3,3);actions.Controls.Add(selectionCount);
         listLayout.Controls.Add(actions,0,0);tables.Dock=DockStyle.Fill;tables.CheckOnClick=true;
         tables.MultiColumn=true;tables.ColumnWidth=220;tables.IntegralHeight=false;
+        tables.ClientSizeChanged+=(s,e)=>FitTableColumns();
         listLayout.Controls.Add(tables,0,1);root.Controls.Add(selection,0,2);
         var options=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
         options.Controls.Add(new Label{Text="Registros existentes",AutoSize=true,Margin=new Padding(3,8,6,3)});
@@ -341,12 +346,15 @@ internal sealed class DataImportForm : Form {
         deleteBeforeImport.Text="Deletar registros do destino antes de importar";
         deleteBeforeImport.AutoSize=true;deleteBeforeImport.ForeColor=Color.DarkRed;
         deleteBeforeImport.Margin=new Padding(8,7,3,3);options.Controls.Add(deleteBeforeImport);
-        deleteBeforeImport.CheckedChanged+=(s,e)=>duplicates.Enabled=!deleteBeforeImport.Checked;
+        deleteBeforeImport.CheckedChanged+=(s,e)=>{duplicates.Enabled=!deleteBeforeImport.Checked;UpdateModeHint();};
+        duplicates.SelectedIndexChanged+=(s,e)=>UpdateModeHint();
         validate.Text="Validar estrutura";start.Text="Iniciar importação";cancel.Text="Cancelar";
         foreach(var b in new[]{validate,start,cancel}){b.AutoSize=true;options.Controls.Add(b);}root.Controls.Add(options,0,3);
         var state=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,AutoSize=true};
         status.Text="Selecione os bancos e carregue as tabelas.";status.AutoSize=true;progress.Dock=DockStyle.Fill;progress.Height=14;
-        state.Controls.Add(status,0,0);state.Controls.Add(progress,0,1);root.Controls.Add(state,0,4);
+        modeHint.AutoSize=true;modeHint.Dock=DockStyle.Fill;modeHint.Margin=new Padding(3,3,3,5);
+        state.Controls.Add(modeHint,0,0);state.Controls.Add(status,0,1);state.Controls.Add(progress,0,2);root.Controls.Add(state,0,4);
+        UpdateModeHint();
         log.Dock=DockStyle.Fill;log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Vertical;log.Font=new Font("Consolas",9);root.Controls.Add(log,0,5);
         foreach(var t in new[]{source,destination})t.TextChanged+=(s,e)=>{loaded=false;available.Clear();selected.Clear();RenderTables();RefreshState();};
         load.Click+=async (s,e)=>await LoadTables();
@@ -364,6 +372,22 @@ internal sealed class DataImportForm : Form {
         cancel.Click+=(s,e)=>{if(cancellation!=null){cancellation.Cancel();status.Text="Cancelando após a operação em andamento...";}};
         FormClosing+=(s,e)=>{if(busy){e.Cancel=true;if(cancellation!=null)cancellation.Cancel();status.Text="Aguardando encerramento da operação...";}};
         RefreshState();
+        Shown+=(s,e)=>FitTableColumns();
+    }
+    void FitTableColumns() {
+        int width=tables.ClientSize.Width-20;
+        if(width<=0)return;
+        int columns=Math.Max(1,width/220);
+        int columnWidth=Math.Max(100,width/columns);
+        if(tables.ColumnWidth!=columnWidth)tables.ColumnWidth=columnWidth;
+    }
+    void UpdateModeHint() {
+        modeHint.ForeColor=deleteBeforeImport.Checked?Color.DarkRed:Color.DimGray;
+        modeHint.Text=deleteBeforeImport.Checked
+            ?"Exclui os registros das tabelas selecionadas no destino e importa os da origem."
+            :duplicates.SelectedIndex==1
+                ?"Insere registros novos e atualiza os existentes pela chave primária."
+                :"Insere apenas registros novos. Os existentes permanecem intactos.";
     }
     void AddInput(int row,string label,TextBox box,bool browse) {
         inputs.Controls.Add(new Label{Text=label,AutoSize=true,Margin=new Padding(3,7,8,3)},0,row);
