@@ -149,7 +149,65 @@ internal static class DataImportEngine {
         }
         return ordered;
     }
-    public static List<ImportResult> Run(string source,string sourcePassword,string destination,string destPassword,List<string> names,bool update,bool validate,CancellationToken token,Action<string> progress,Action<int,int> advance,bool replace=false) {
+    static List<string> TableGenerators(DbConnection c,DbTransaction tx,string table) {
+        var rows=Read(c,tx,@"SELECT DISTINCT TRIM(D.RDB$DEPENDED_ON_NAME) AS N
+            FROM RDB$TRIGGERS T
+            JOIN RDB$DEPENDENCIES D ON D.RDB$DEPENDENT_NAME=T.RDB$TRIGGER_NAME AND D.RDB$DEPENDENT_TYPE=2
+            JOIN RDB$GENERATORS G ON G.RDB$GENERATOR_NAME=D.RDB$DEPENDED_ON_NAME
+            WHERE T.RDB$RELATION_NAME=@name AND D.RDB$DEPENDED_ON_TYPE=14
+            AND COALESCE(G.RDB$SYSTEM_FLAG,0)=0 ORDER BY N",table);
+        return rows.Rows.Cast<DataRow>().Select(r=>S(r,"N")).ToList();
+    }
+    static HashSet<string> GeneratorNames(DbConnection c,DbTransaction tx) {
+        var rows=Read(c,tx,"SELECT TRIM(RDB$GENERATOR_NAME) AS N FROM RDB$GENERATORS WHERE COALESCE(RDB$SYSTEM_FLAG,0)=0",null);
+        return new HashSet<string>(rows.Rows.Cast<DataRow>().Select(r=>S(r,"N")),StringComparer.Ordinal);
+    }
+    internal static int GeneratorIncrement(long desired,long current) {
+        return desired<=current?0:(int)Math.Min((decimal)Int32.MaxValue,(decimal)desired-current);
+    }
+    static long GeneratorValue(DbConnection c,DbTransaction tx,string name) {
+        using(var cmd=Command(c,tx,"SELECT GEN_ID("+Quote(name)+", 0) FROM RDB$DATABASE"))
+            return Convert.ToInt64(cmd.ExecuteScalar(),System.Globalization.CultureInfo.InvariantCulture);
+    }
+    static void SyncGenerators(DbConnection src,DbTransaction st,DbConnection dst,
+        Dictionary<string,List<string>> mappings,List<ImportResult> results,CancellationToken token,Action<string> progress) {
+        var successful=results.Where(r=>r.Status=="Concluída").ToList();
+        var names=successful.SelectMany(r=>mappings[r.Table]).Distinct(StringComparer.Ordinal).ToList();
+        foreach(string name in names) {
+            var affected=successful.Where(r=>mappings[r.Table].Contains(name)).ToList();
+            if(token.IsCancellationRequested){foreach(var r in affected)r.Warnings.Add("Generator "+name+": sincronização cancelada.");continue;}
+            try {
+                progress("Sincronizando generator "+name);
+                long desired=GeneratorValue(src,st,name);
+                using(var tx=dst.BeginTransaction(IsolationLevel.ReadCommitted)) {
+                    if(!GeneratorNames(dst,tx).Contains(name)) {
+                        using(var create=Command(dst,tx,"CREATE GENERATOR "+Quote(name)))create.ExecuteNonQuery();
+                    }
+                    tx.Commit();
+                }
+                // GEN_ID increments are atomic and are not rolled back by Firebird.
+                // Never use SET GENERATOR here because another attachment may be advancing it.
+                long initial=0,actual=0;
+                using(var tx=dst.BeginTransaction(IsolationLevel.ReadCommitted)) {
+                    initial=actual=GeneratorValue(dst,tx,name);
+                    for(int step=0;actual<desired;step++) {
+                        if(step>=1000)throw new InvalidOperationException("Diferença muito grande; sincronize manualmente.");
+                        token.ThrowIfCancellationRequested();
+                        int delta=GeneratorIncrement(desired,actual);
+                        long previous=actual;
+                        using(var increment=Command(dst,tx,"SELECT GEN_ID("+Quote(name)+", "+delta.ToString(System.Globalization.CultureInfo.InvariantCulture)+") FROM RDB$DATABASE"))
+                            actual=Convert.ToInt64(increment.ExecuteScalar(),System.Globalization.CultureInfo.InvariantCulture);
+                        if(actual<=previous)throw new InvalidOperationException("Contador fora do intervalo esperado. Confira o generator.");
+                    }
+                    tx.Commit();
+                }
+                foreach(var r in affected)r.Warnings.Add("Generator "+name+" · origem "+desired+", destino "+initial+" → "+actual+".");
+            } catch(Exception ex) {
+                foreach(var r in affected)r.Warnings.Add("Generator "+name+" · sincronização não confirmada. Confira o contador no destino: "+ex.Message);
+            }
+        }
+    }
+    public static List<ImportResult> Run(string source,string sourcePassword,string destination,string destPassword,List<string> names,bool update,bool validate,CancellationToken token,Action<string> progress,Action<int,int> advance,bool replace=false,bool importGenerators=false) {
         if(String.Equals(MainForm.FirebirdConnectionTarget(source),MainForm.FirebirdConnectionTarget(destination),StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Origem e destino devem ser bancos diferentes.");
         var results=new List<ImportResult>();
@@ -168,6 +226,13 @@ internal static class DataImportEngine {
                     throw new InvalidOperationException("Origem e destino identificam o mesmo arquivo de banco. Se estiverem em servidores diferentes, use arquivos com nomes completos distintos.");
             }
             var ordered=Order(dst,dt,names);
+            var generators=new Dictionary<string,List<string>>();
+            if(importGenerators)foreach(string name in ordered) {
+                token.ThrowIfCancellationRequested();
+                generators[name]=TableGenerators(src,st,name);
+                if(generators[name].Count==0)plans[name].Warnings.Add("Nenhum generator diretamente associado aos triggers da origem.");
+                else plans[name].Warnings.Add("Generators da origem: "+String.Join(", ",generators[name].ToArray())+".");
+            }
             if(replace) {
                 foreach(string name in ordered) {
                     token.ThrowIfCancellationRequested();
@@ -181,9 +246,10 @@ internal static class DataImportEngine {
                 }
             }
             dt.Rollback();
-            if(validate){foreach(string name in ordered)results.Add(new ImportResult{Table=name,Status=plans[name].Warnings.Count==0?"Estrutura compatível":"Importação parcial disponível",Warnings=plans[name].Warnings});st.Rollback();return results;}
+            if(validate){foreach(string name in ordered)results.Add(new ImportResult{Table=name,Status=plans[name].Columns.Count==0?"Estrutura inválida":"Validação concluída",Warnings=plans[name].Warnings});st.Rollback();return results;}
             if(replace) {
                 results=ReplaceAll(src,st,dst,ordered,plans,token,progress,advance);
+                if(importGenerators)SyncGenerators(src,st,dst,generators,results,token,progress);
                 try{st.Rollback();}catch{}return results;
             }
             int completed=0;
@@ -238,6 +304,7 @@ internal static class DataImportEngine {
                 progress(name+" · "+result.Status);
                 advance(++completed,ordered.Count);
             }
+            if(importGenerators)SyncGenerators(src,st,dst,generators,results,token,progress);
             try{st.Rollback();}catch{}
         }
         return results;
@@ -299,6 +366,7 @@ internal sealed class DataImportForm : Form {
     bool filtering;
     readonly ComboBox duplicates=new ComboBox();
     readonly CheckBox deleteBeforeImport=new CheckBox();
+    readonly CheckBox importGenerators=new CheckBox();
     readonly Label modeHint=new Label();
     readonly Button load=new Button(),validate=new Button(),start=new Button(),cancel=new Button(),all=new Button(),none=new Button();
     readonly Label status=new Label();
@@ -346,6 +414,9 @@ internal sealed class DataImportForm : Form {
         deleteBeforeImport.Text="Deletar registros do destino antes de importar";
         deleteBeforeImport.AutoSize=true;deleteBeforeImport.ForeColor=Color.DarkRed;
         deleteBeforeImport.Margin=new Padding(8,7,3,3);options.Controls.Add(deleteBeforeImport);
+        importGenerators.Text="Importar generators das tabelas";
+        importGenerators.AutoSize=true;importGenerators.Margin=new Padding(8,7,3,3);options.Controls.Add(importGenerators);
+        importGenerators.CheckedChanged+=(s,e)=>UpdateModeHint();
         deleteBeforeImport.CheckedChanged+=(s,e)=>{duplicates.Enabled=!deleteBeforeImport.Checked;UpdateModeHint();};
         duplicates.SelectedIndexChanged+=(s,e)=>UpdateModeHint();
         validate.Text="Validar estrutura";start.Text="Iniciar importação";cancel.Text="Cancelar";
@@ -383,11 +454,12 @@ internal sealed class DataImportForm : Form {
     }
     void UpdateModeHint() {
         modeHint.ForeColor=deleteBeforeImport.Checked?Color.DarkRed:Color.DimGray;
-        modeHint.Text=deleteBeforeImport.Checked
+        modeHint.Text=(deleteBeforeImport.Checked
             ?"Exclui os registros das tabelas selecionadas no destino e importa os da origem."
             :duplicates.SelectedIndex==1
                 ?"Insere registros novos e atualiza os existentes pela chave primária."
-                :"Insere apenas registros novos. Os existentes permanecem intactos.";
+                :"Insere apenas registros novos. Os existentes permanecem intactos.")+
+            (importGenerators.Checked?" Generators associados serão sincronizados após a importação, sem reduzir o destino.":"");
     }
     void AddInput(int row,string label,TextBox box,bool browse) {
         inputs.Controls.Add(new Label{Text=label,AutoSize=true,Margin=new Padding(3,7,8,3)},0,row);
@@ -398,7 +470,7 @@ internal sealed class DataImportForm : Form {
     }
     void RefreshState() {
         if(IsDisposed)return;
-        inputs.Enabled=!busy;tables.Enabled=!busy;duplicates.Enabled=!busy&&!deleteBeforeImport.Checked;deleteBeforeImport.Enabled=!busy;
+        inputs.Enabled=!busy;tables.Enabled=!busy;duplicates.Enabled=!busy&&!deleteBeforeImport.Checked;deleteBeforeImport.Enabled=!busy;importGenerators.Enabled=!busy;
         load.Enabled=!busy&&!String.IsNullOrEmpty(databasePassword)&&source.Text.Trim().Length>0&&destination.Text.Trim().Length>0;
         all.Enabled=none.Enabled=!busy&&loaded;
         search.Enabled=!busy&&loaded;selectionCount.Text=selected.Count+" selecionada(s) de "+available.Count;
@@ -435,19 +507,21 @@ internal sealed class DataImportForm : Form {
         string src=source.Text.Trim(),dst=destination.Text.Trim(),sp=databasePassword,dp=databasePassword;
         if(String.IsNullOrEmpty(databasePassword)){MessageBox.Show(this,"Informe a senha na tela principal antes de abrir a importação.","Importação de Dados");return;}
         bool replace=deleteBeforeImport.Checked;
+        bool syncGenerators=importGenerators.Checked;
         bool update=!replace&&duplicates.SelectedIndex==1;
         if(!validation&&MessageBox.Show(this,"Importar "+names.Count+" tabela(s) para o destino?"+Environment.NewLine+
             (replace?"ATENÇÃO: todos os registros das tabelas selecionadas no destino serão deletados e substituídos pelos da origem. A operação será revertida em caso de falha.":
             update?"Registros existentes serão atualizados pela chave primária.":"Registros existentes serão ignorados.")+
             Environment.NewLine+"Somente campos correspondentes e compatíveis serão importados."+
-            (replace?" Faça um backup antes de continuar.":" Cada tabela concluída será confirmada separadamente."),"Confirmar importação",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            (replace?" Faça um backup antes de continuar.":" Cada tabela concluída será confirmada separadamente.")+
+            (syncGenerators?" Os generators associados serão criados se ausentes ou avançados após a importação.":""),"Confirmar importação",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         busy=true;cancellation=new CancellationTokenSource();var token=cancellation.Token;log.Clear();status.Text=validation?"Validando estruturas...":"Importando...";RefreshState();
         Action<string> report=message=>{try{if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)delegate{if(!IsDisposed)status.Text=message;});}catch(InvalidOperationException){}};
         Action<int,int> advance=(done,total)=>{try{if(!IsDisposed&&IsHandleCreated)BeginInvoke((Action)delegate{
             if(!IsDisposed){progress.Style=ProgressBarStyle.Continuous;progress.Maximum=Math.Max(1,total);progress.Value=Math.Min(done,progress.Maximum);}
         });}catch(InvalidOperationException){}};
         try {
-            var results=await Task.Run(()=>DataImportEngine.Run(src,sp,dst,dp,names,update,validation,token,report,advance,replace));
+            var results=await Task.Run(()=>DataImportEngine.Run(src,sp,dst,dp,names,update,validation,token,report,advance,replace,syncGenerators));
             var summary=new System.Text.StringBuilder();
             foreach(var r in results) {
                 summary.AppendLine(r.Table+" · "+r.Status+(validation?"":" | Inseridos: "+r.Inserted+" | Atualizados: "+r.Updated+" | Ignorados: "+r.Skipped));

@@ -14,10 +14,10 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Consulta SQL Firebird")]
 [assembly: System.Reflection.AssemblyProduct("Consulta SQL Firebird")]
-[assembly: System.Reflection.AssemblyVersion("0.2.93.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.93.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.93")]
-[assembly: System.Reflection.AssemblyDescription("v0.0.1 • build 20261230-1524")]
+[assembly: System.Reflection.AssemblyVersion("0.2.94.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.94.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.94")]
+[assembly: System.Reflection.AssemblyDescription("v0.0.1 • build 20261230-1559")]
 
 internal static class GeneratedFileUX {
     public static void AskOpenFolder(IWin32Window owner,string filePath,string title) {

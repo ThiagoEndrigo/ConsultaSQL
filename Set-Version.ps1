@@ -4,7 +4,7 @@ $path = Join-Path $PSScriptRoot 'ConsultaSQL.cs'
 $source = [IO.File]::ReadAllText($path)
 $match = [regex]::Match($source, 'AssemblyInformationalVersion\("v(\d+\.\d+\.\d+)(?: - Build [^"]+| \u2022 build [^"]+)?"\)')
 if (-not $match.Success) { throw 'Versão não encontrada.' }
-$bridge = $match.Groups[1].Value -in @('0.2.92','0.2.93')
+$bridge = $match.Groups[1].Value -in @('0.2.92','0.2.93','0.2.94')
 if ([string]::IsNullOrWhiteSpace($Version)) {
     if ($bridge) { $Version = '0.0.1' } else { $Version = $match.Groups[1].Value }
 }

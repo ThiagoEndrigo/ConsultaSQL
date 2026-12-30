@@ -21,8 +21,14 @@ internal static class DataImportTests {
     }
     [STAThread]
     public static void Main() {
-        if(Program.ReleaseVersionDisplay=="v0.2.93")
-            Check(Program.VersionDisplay=="v0.0.1 • build 20261230-1524","Versão exibida");
+        Check(DataImportEngine.GeneratorIncrement(100,90)==10,"Avanço do generator");
+        Check(DataImportEngine.GeneratorIncrement(90,100)==0,"Nunca reduzir o generator");
+        Check(DataImportEngine.GeneratorIncrement(Int64.MaxValue,Int64.MinValue)==Int32.MaxValue,"Incremento limitado");
+        Check(DataImportEngine.GeneratorIncrement(-2,-5)==3,"Contadores negativos");
+        if(Program.ReleaseVersionDisplay=="v0.2.94") {
+            ReleaseVersion displayBridge;
+            Check(ReleaseVersion.TryParse(Program.VersionDisplay,out displayBridge)&&displayBridge.HasBuild,"Versão exibida");
+        }
         ReleaseVersion legacy,first,next,display;
         Check(ReleaseVersion.TryParse("v0.2.91",out legacy),"Versão anterior");
         Check(ReleaseVersion.TryParse("v0.0.1-build.1",out first),"Tag com build");

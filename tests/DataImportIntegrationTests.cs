@@ -66,6 +66,16 @@ internal static class DataImportIntegrationTests {
             var replaced=DataImportEngine.Run(a,password,b,password,new List<string>{"CHILD","PARENT"},false,false,CancellationToken.None,m=>{},(n,t)=>{},true);
             Check(replaced.All(r=>r.Status=="Concluída")&&replaced.Sum(r=>r.Inserted)==3,"Importação com exclusão");
             Check(Convert.ToInt32(Scalar(cb,"SELECT COUNT(*) FROM PARENT WHERE ID=99"))==0,"Destino substituído");
+            foreach(string cs in new[]{ca,cb}) {
+                Sql(cs,"CREATE GENERATOR PARENT_GEN");
+                Sql(cs,"CREATE TRIGGER PARENT_GEN_TRIGGER FOR PARENT ACTIVE BEFORE INSERT AS BEGIN IF (NEW.ID IS NULL) THEN NEW.ID=GEN_ID(PARENT_GEN,1); END");
+            }
+            Sql(ca,"SET GENERATOR PARENT_GEN TO 100");
+            var synced=DataImportEngine.Run(a,password,b,password,new List<string>{"PARENT"},false,false,CancellationToken.None,m=>{},(n,t)=>{},false,true);
+            Check(synced.Single().Warnings.Any(w=>w.Contains("PARENT_GEN"))&&Convert.ToInt64(Scalar(cb,"SELECT GEN_ID(PARENT_GEN,0) FROM RDB$DATABASE"))>=100,"Sincronização do generator");
+            Sql(cb,"SET GENERATOR PARENT_GEN TO 150");
+            DataImportEngine.Run(a,password,b,password,new List<string>{"PARENT"},false,false,CancellationToken.None,m=>{},(n,t)=>{},false,true);
+            Check(Convert.ToInt64(Scalar(cb,"SELECT GEN_ID(PARENT_GEN,0) FROM RDB$DATABASE"))==150,"Generator do destino preservado");
             Sql(cb,"ALTER TABLE CHILD ADD EXTRA INTEGER");
             var partial=Run(a,b,password,false,true);
             Check(partial.Any(r=>r.Table=="CHILD"&&r.Warnings.Any(w=>w.Contains("EXTRA"))),"Campo extra informado");
