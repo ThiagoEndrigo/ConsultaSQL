@@ -17,15 +17,27 @@ internal sealed class UpdateCandidate {
 
 internal sealed class ReleaseVersion : IComparable<ReleaseVersion> {
     public Version Core;
-    public int Build;
+    public long Build;
     public bool HasBuild;
     public static bool TryParse(string text,out ReleaseVersion result) {
         result=null;
-        Match m=Regex.Match((text??"").Trim(),@"^v?(?<core>\d+\.\d+\.\d+)(?:(?:-build\.| - Build )(?<build>\d+))?$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
-        Version core;int build=0;
+        Match m=Regex.Match((text??"").Trim(),@"^v?(?<core>\d+\.\d+\.\d+)(?:(?:-build\.| - Build )(?<build>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC|\d+))?$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        Version core;long build=0;
         if(!m.Success||!Version.TryParse(m.Groups["core"].Value,out core))return false;
         bool hasBuild=m.Groups["build"].Success;
-        if(hasBuild&&(!Int32.TryParse(m.Groups["build"].Value,out build)||build<1||build>65534))return false;
+        if(hasBuild) {
+            string value=m.Groups["build"].Value;
+            if(value.Length==23) {
+                DateTime date;
+                if(!DateTime.TryParseExact(value,"yyyy-MM-dd HH:mm:ss 'UTC'",CultureInfo.InvariantCulture,DateTimeStyles.None,out date))return false;
+                value=date.ToString("yyyyMMddHHmmss",CultureInfo.InvariantCulture);
+            }
+            if(!Int64.TryParse(value,out build)||build<1)return false;
+            if(value.Length==14) {
+                DateTime date;
+                if(!DateTime.TryParseExact(value,"yyyyMMddHHmmss",CultureInfo.InvariantCulture,DateTimeStyles.None,out date))return false;
+            } else if(build>65534)return false;
+        }
         result=new ReleaseVersion{Core=core,Build=build,HasBuild=hasBuild};return true;
     }
     public int CompareTo(ReleaseVersion other) {

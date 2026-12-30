@@ -21,10 +21,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $match = [regex]::Match($tag, '^v(?<version>\d+\.\d+\.\d+)-build\.(?<build>[1-9]\d*)$')
-          if (-not $match.Success) { throw "Tag inválida: $tag. Use v0.0.1-build.1." }
-          if ([int]$match.Groups['build'].Value -gt 65534) { throw 'Build fora do intervalo permitido.' }
-          $expectedVersion = "v$($match.Groups['version'].Value) - Build $($match.Groups['build'].Value)"
+          $match = [regex]::Match($tag, '^v(?<version>\d+\.\d+\.\d+)-build\.(?<build>\d{14})$')
+          if (-not $match.Success) { throw "Tag inválida. Use v0.0.1-build.yyyyMMddHHmmss." }
+          $date = [datetime]::ParseExact($match.Groups['build'].Value, 'yyyyMMddHHmmss', [Globalization.CultureInfo]::InvariantCulture)
+          $expectedVersion = "v$($match.Groups['version'].Value) - Build $($date.ToString('yyyy-MM-dd HH:mm:ss')) UTC"
           $source = Get-Content -Raw -LiteralPath 'ConsultaSQL.cs'
           if ($source -notmatch ('AssemblyInformationalVersion\("' + [regex]::Escape($expectedVersion) + '"\)')) {
             throw "A versão declarada no código não corresponde à tag $tag."
