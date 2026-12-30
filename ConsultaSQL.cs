@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Diagnostics;
@@ -14,9 +14,9 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Consulta SQL Firebird")]
 [assembly: System.Reflection.AssemblyProduct("Consulta SQL Firebird")]
-[assembly: System.Reflection.AssemblyVersion("0.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.0.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.0.1 - Build 2026-12-30 15:20:39 UTC")]
+[assembly: System.Reflection.AssemblyVersion("0.2.92.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.92.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.92")]
 
 internal static class GeneratedFileUX {
     public static void AskOpenFolder(IWin32Window owner,string filePath,string title) {

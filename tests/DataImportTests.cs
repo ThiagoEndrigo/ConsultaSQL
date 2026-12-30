@@ -32,6 +32,10 @@ internal static class DataImportTests {
         Check(ReleaseVersion.TryParse("v0.0.1 - Build 2026-12-30 15:20:39 UTC",out shown)&&shown.CompareTo(stamp)==0,"Horário exibido");
         Check(ReleaseVersion.TryParse("v0.0.1-build.20261230152040",out later)&&later.CompareTo(stamp)>0&&stamp.CompareTo(first)>0,"Ordem por horário");
         Check(!ReleaseVersion.TryParse("v0.0.1-build.20261330152039",out later),"Data inválida");
+        ReleaseVersion compact,compactDisplay;
+        Check(ReleaseVersion.TryParse("v0.0.1-build.20261231-1011",out compact),"Tag compacta");
+        Check(ReleaseVersion.TryParse("v0.0.1 • build 20261231-1011",out compactDisplay)&&compact.CompareTo(compactDisplay)==0,"Exibição compacta");
+        Check(compact.CompareTo(stamp)>0&&!ReleaseVersion.TryParse("v0.0.1-build.20261231-2511",out later),"Horário inválido");
         var exact=DataImportEngine.Compatible(Table("text",true),Table("text",false));
         Check(exact.Columns.Count==2&&exact.Warnings.Count==0,"Campos compatíveis");
         Reject(Table("text",false),Table("text",true));

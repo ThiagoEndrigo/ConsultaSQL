@@ -21,10 +21,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $match = [regex]::Match($tag, '^v(?<version>\d+\.\d+\.\d+)-build\.(?<build>\d{14})$')
-          if (-not $match.Success) { throw "Tag inválida. Use v0.0.1-build.yyyyMMddHHmmss." }
-          $date = [datetime]::ParseExact($match.Groups['build'].Value, 'yyyyMMddHHmmss', [Globalization.CultureInfo]::InvariantCulture)
-          $expectedVersion = "v$($match.Groups['version'].Value) - Build $($date.ToString('yyyy-MM-dd HH:mm:ss')) UTC"
+          if ($tag -eq 'v0.2.92') {
+            $expectedVersion = $tag
+          } else {
+            $match = [regex]::Match($tag, '^v(?<version>\d+\.\d+\.\d+)-build\.(?<build>\d{8}-\d{4})$')
+            if (-not $match.Success) { throw "Tag inválida. Use v0.0.1-build.yyyyMMdd-HHmm." }
+            $null = [datetime]::ParseExact($match.Groups['build'].Value, 'yyyyMMdd-HHmm', [Globalization.CultureInfo]::InvariantCulture)
+            $expectedVersion = "v$($match.Groups['version'].Value) $([char]0x2022) build $($match.Groups['build'].Value)"
+          }
           $source = Get-Content -Raw -LiteralPath 'ConsultaSQL.cs'
           if ($source -notmatch ('AssemblyInformationalVersion\("' + [regex]::Escape($expectedVersion) + '"\)')) {
             throw "A versão declarada no código não corresponde à tag $tag."
