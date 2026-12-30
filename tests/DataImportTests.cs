@@ -21,6 +21,8 @@ internal static class DataImportTests {
     }
     [STAThread]
     public static void Main() {
+        if(Program.ReleaseVersionDisplay=="v0.2.93")
+            Check(Program.VersionDisplay=="v0.0.1 • build 20261230-1524","Versão exibida");
         ReleaseVersion legacy,first,next,display;
         Check(ReleaseVersion.TryParse("v0.2.91",out legacy),"Versão anterior");
         Check(ReleaseVersion.TryParse("v0.0.1-build.1",out first),"Tag com build");

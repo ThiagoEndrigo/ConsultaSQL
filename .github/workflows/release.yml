@@ -21,7 +21,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          if ($tag -eq 'v0.2.92') {
+          if ($tag -in @('v0.2.92','v0.2.93')) {
             $expectedVersion = $tag
           } else {
             $match = [regex]::Match($tag, '^v(?<version>\d+\.\d+\.\d+)-build\.(?<build>\d{8}-\d{4})$')

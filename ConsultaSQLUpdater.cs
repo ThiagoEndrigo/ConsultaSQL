@@ -67,7 +67,7 @@ internal static class ConsultaSQLUpdater {
             string tag=Convert.ToString(release["tag_name"],CultureInfo.InvariantCulture);
             ReleaseVersion newest;if(!ReleaseVersion.TryParse(tag,out newest)){LastDiagnostic="A versão informada pelo GitHub não pôde ser interpretada.";return null;}
             ReleaseVersion current;
-            if(!ReleaseVersion.TryParse(Program.VersionDisplay,out current)){LastDiagnostic="A versão instalada não pôde ser interpretada.";return null;}
+            if(!ReleaseVersion.TryParse(Program.ReleaseVersionDisplay,out current)){LastDiagnostic="A versão instalada não pôde ser interpretada.";return null;}
             if(newest.CompareTo(current)<=0){LastDiagnostic="Nenhuma atualização disponível. Versão em uso: "+Program.VersionDisplay+".";return null;}
             object[] assets=release["assets"] as object[];
             if(assets==null) { ArrayList list=release["assets"] as ArrayList;if(list!=null)assets=list.ToArray(); }

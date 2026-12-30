@@ -1,10 +1,10 @@
-﻿param([string]$Version)
+param([string]$Version)
 $ErrorActionPreference = 'Stop'
 $path = Join-Path $PSScriptRoot 'ConsultaSQL.cs'
 $source = [IO.File]::ReadAllText($path)
 $match = [regex]::Match($source, 'AssemblyInformationalVersion\("v(\d+\.\d+\.\d+)(?: - Build [^"]+| \u2022 build [^"]+)?"\)')
 if (-not $match.Success) { throw 'Versão não encontrada.' }
-$bridge = $match.Groups[1].Value -eq '0.2.92'
+$bridge = $match.Groups[1].Value -in @('0.2.92','0.2.93')
 if ([string]::IsNullOrWhiteSpace($Version)) {
     if ($bridge) { $Version = '0.0.1' } else { $Version = $match.Groups[1].Value }
 }
@@ -23,6 +23,7 @@ foreach ($attribute in @('AssemblyVersion','AssemblyFileVersion')) {
     $source = [regex]::Replace($source,$pattern,($attribute + '("' + $Version + '.0")'))
 }
 $source = [regex]::Replace($source,'AssemblyInformationalVersion\("[^"]*"\)',('AssemblyInformationalVersion("v' + $Version + ' ' + $display + '")'))
+$source = [regex]::Replace($source,'\[assembly: System.Reflection.AssemblyDescription\("[^"]*"\)\]\r?\n','')
 [IO.File]::WriteAllText($path,$source,(New-Object Text.UTF8Encoding($false)))
 Write-Output "v$Version $display"
 Write-Output "Tag para publicação autorizada: v$Version-build.$stamp"

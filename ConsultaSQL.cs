@@ -14,9 +14,10 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Consulta SQL Firebird")]
 [assembly: System.Reflection.AssemblyProduct("Consulta SQL Firebird")]
-[assembly: System.Reflection.AssemblyVersion("0.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.0.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("v0.0.1 • build 20261230-1524")]
+[assembly: System.Reflection.AssemblyVersion("0.2.93.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.93.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("v0.2.93")]
+[assembly: System.Reflection.AssemblyDescription("v0.0.1 • build 20261230-1524")]
 
 internal static class GeneratedFileUX {
     public static void AskOpenFolder(IWin32Window owner,string filePath,string title) {
@@ -99,6 +100,12 @@ internal sealed class SuggestionPopupForm : Form {
 }
 internal static class Program {
     public static string VersionDisplay {
+        get {
+            var description=(System.Reflection.AssemblyDescriptionAttribute)System.Attribute.GetCustomAttribute(typeof(Program).Assembly,typeof(System.Reflection.AssemblyDescriptionAttribute));
+            return description!=null&&!String.IsNullOrWhiteSpace(description.Description)?description.Description:ReleaseVersionDisplay;
+        }
+    }
+    public static string ReleaseVersionDisplay {
         get {
             var attribute=(System.Reflection.AssemblyInformationalVersionAttribute)System.Attribute.GetCustomAttribute(typeof(Program).Assembly,typeof(System.Reflection.AssemblyInformationalVersionAttribute));
             if(attribute!=null&&!String.IsNullOrWhiteSpace(attribute.InformationalVersion))return attribute.InformationalVersion;
